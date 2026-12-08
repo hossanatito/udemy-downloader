@@ -202,7 +202,7 @@ Signed off on 2026-12-08.
 - [x] Code signing: ship **unsigned** builds at first. The README and help page show, with screenshots, how to
       get past the Windows SmartScreen warning ("More info", then "Run anyway"). Revisit buying a certificate
       once the app has users.
-- [x] Bundled tools: an **LGPL** build of ffmpeg, aria2c (GPL-2.0) and yt-dlp (Unlicense), each listed in an
+- [x] Bundled tools: a **GPL** build of ffmpeg (with libx265), aria2c (GPL-2.0) and yt-dlp (Unlicense), each listed in an
       **About** screen with its version, licence, a link to its source, and the licence text shipped inside the
       app.
 
@@ -215,22 +215,22 @@ Signed off on 2026-12-08.
 | Name | YouDemall Offline | See the trademark row in Risks. |
 | Technology | pywebview + React/Vite/Tailwind v4 + PyInstaller | |
 | Code signing | Unsigned at first | SmartScreen warning documented with screenshots. |
-| ffmpeg build | LGPL | GPL-only parts (e.g. libx264, libx265) aren't in LGPL builds, see Risks. |
+| ffmpeg build | GPL, with libx265 | Changed from LGPL so H.265 works on every PC. The app only runs ffmpeg as a separate program, as it does with aria2c. |
+| H.265 encoding | Graphics card's encoder when available, libx265 otherwise | Off by default, with a playback note. See below. |
 
-### Open decision: H.265 encoding
+### Decision: H.265 encoding
 
-The LGPL ffmpeg build has no software H.265 encoder (libx265). Options, to be decided before Track 1C:
+Decided on 2026-12-08: **option 2**. Bundle a GPL ffmpeg build that includes libx265, so H.265 works on every PC.
 
-1. **Stay LGPL and use the graphics card's encoder** (NVIDIA `hevc_nvenc`, Intel `hevc_qsv`, AMD `hevc_amf`),
-   found by a quick test encode when the app starts. The option is hidden on PCs without one.
-2. **Bundle a GPL ffmpeg build** that includes libx265, so H.265 works on every PC, still preferring the
-   graphics card's encoder when there is one. The app only runs ffmpeg as a separate program, as it already
-   does with aria2c (GPL), so this needs the same licence text and source link in About.
-3. **Offer AV1 instead of H.265** with the LGPL-compatible SVT-AV1 encoder: smaller files than H.265, but
-   slower, and older PCs may not play them without an add-on.
-
-Whichever is chosen: the option stays off by default, and the app warns that Windows' own player may need the
-"HEVC Video Extensions" add-on from the Microsoft Store to play H.265 files (VLC plays them without it).
+- When the app starts, a quick test encode finds a working graphics-card encoder (NVIDIA `hevc_nvenc`, Intel
+  `hevc_qsv`, AMD `hevc_amf`). If there is one it is used, because it is much faster; otherwise libx265 encodes on
+  the processor.
+- The app only runs ffmpeg as a separate program, as it already does with aria2c (GPL), so About carries the
+  licence text and a link to ffmpeg's source.
+- "Smaller files (H.265)" stays **off by default**, with a note that it takes longer and that Windows' own player
+  may need the "HEVC Video Extensions" add-on from the Microsoft Store (VLC plays the files without it).
+- Options considered and not chosen: staying LGPL with only graphics-card encoders (works on fewer PCs), and AV1
+  instead of H.265 (slower, and older PCs may not play it).
 
 ## Phase 1: Foundations (all tracks in parallel)
 
@@ -254,6 +254,8 @@ The command-line code assumes a terminal. These changes let a GUI drive it, and 
       without keys or a device.
 - [ ] Add a "check sign-in" function that makes one request and returns the account name or a typed error.
 - [ ] Allow the app to set the paths to bundled ffmpeg, aria2c and yt-dlp instead of finding them on `PATH`.
+- [ ] Pick the H.265 encoder automatically: test the graphics-card encoders once, use the first that works,
+      and fall back to libx265.
 - [ ] Tests for each of the above, so the CLI's behaviour stays the same.
 
 ### Track 1B: Design
@@ -268,7 +270,7 @@ The command-line code assumes a terminal. These changes let a GUI drive it, and 
 
 - [ ] A "hello world" pywebview window packaged with PyInstaller for Windows (64-bit), built on a Windows runner
       in GitHub Actions.
-- [ ] Bundle the Windows builds of ffmpeg, aria2c and yt-dlp and check they run from inside the package,
+- [ ] Bundle the Windows builds of ffmpeg (GPL, with libx265), aria2c and yt-dlp and check they run from inside the package,
       including from a folder whose path has spaces and non-English characters.
 - [ ] Measure installer size and start-up time, and record them in this document.
 - [ ] Check that WebView2 is present or installed automatically on Windows 10 and 11.
@@ -303,7 +305,7 @@ Needs Phase 1A's interfaces agreed (they can be stubbed while 1A is finished).
       config folder (not next to the app).
 - [ ] Logs, the course cache and temp files also move to the user's app-data folder when run from the app.
 - [ ] Settings screen: theme, default folder, default quality, "Reset to defaults".
-- [ ] About screen: app name and version, and for ffmpeg (LGPL), aria2c (GPL-2.0) and yt-dlp (Unlicense) their
+- [ ] About screen: app name and version, and for ffmpeg (GPL), aria2c (GPL-2.0) and yt-dlp (Unlicense) their
       version, licence, a link to the source and the full licence text shipped with the app.
 
 ## Phase 3: Wire up and polish
@@ -361,9 +363,9 @@ Phase 5:  [Usability test + release]
 | Chrome's cookie encryption on Windows | Sign-in fails for Chrome users | Recommend Firefox, keep the cookies.txt route, explain it in the sign-in error. |
 | Udemy changes its API or Cloudflare rules | The app stops working for everyone at once | The update notice from Phase 4, and clear "Udemy is blocking requests" errors. |
 | No code signing | Users are scared off by security warnings | Budget for certificates, or document the warning with screenshots. |
-| Bundled tool licences | Legal problems with redistribution | LGPL ffmpeg build, licence list in About, source links. |
+| Bundled tool licences | Legal problems with redistribution | ffmpeg and aria2c are run as separate programs; licence texts, versions and source links in About. |
+| H.265 patents | HEVC is covered by patent pools | The same position as other free tools that ship libx265 (e.g. HandBrake); prefer graphics-card encoders, whose makers license HEVC. |
 | Trademark | "YouDemall" still echoes "Udemy", so a takedown or rename request is possible | Own icon, no Udemy logo or colours, and a line in About and the README saying the app isn't made by or connected with Udemy. Be ready to rename. |
-| LGPL ffmpeg has no libx265 | The "smaller files with H.265" option can't use the usual encoder | Open decision, see "H.265 encoding" under Phase 0. |
 | Users on macOS or Linux ask for the app | Requests the project can't serve yet | Point them to the command line in the README, and keep "Later: other platforms" below as the path. |
 | Windows-only test coverage | Problems on other Windows setups go unnoticed | Windows build and smoke test in CI from Phase 1C onwards; test on both Windows 10 and 11. |
 
