@@ -1,0 +1,75 @@
+{
+  "practice": {
+    "_class": "practice",
+    "id": 940001,
+    "is_free": false,
+    "estimated_duration": 15,
+    "description": "<p>Set up your environment and check that everything works.</p>",
+    "num_submissions": 0
+  },
+  "instruction_components": {
+    "count": 2,
+    "next": null,
+    "previous": null,
+    "results": [
+      {
+        "_class": "practice-component",
+        "id": 991001,
+        "body": "<p>Install Python 3.11 or newer.</p>",
+        "display_type": "text",
+        "asset": null
+      },
+      {
+        "_class": "practice-component",
+        "id": 991002,
+        "body": null,
+        "display_type": "file",
+        "asset": {
+          "_class": "asset",
+          "id": 991003,
+          "asset_type": "File",
+          "title": "checklist.txt",
+          "external_url": null
+        }
+      }
+    ]
+  },
+  "solution_components": {
+    "count": 1,
+    "next": null,
+    "previous": null,
+    "results": [
+      {
+        "_class": "practice-component",
+        "id": 991101,
+        "body": "<p>Run <code>python --version</code> to check the version.</p>",
+        "display_type": "text",
+        "asset": null
+      }
+    ]
+  },
+  "questions": {
+    "count": 1,
+    "next": null,
+    "previous": null,
+    "results": [
+      {
+        "_class": "practice-question",
+        "id": 991201,
+        "body": "<p>Which command prints the installed version?</p>",
+        "answer": "python --version"
+      }
+    ]
+  },
+  "asset_download_urls": {
+    "download_urls": {
+      "File": [
+        {
+          "file": "https://media.example.invalid/practices/940001/checklist.txt?token=FAKE_TOKEN",
+          "type": "file",
+          "ext": "txt"
+        }
+      ]
+    }
+  }
+}

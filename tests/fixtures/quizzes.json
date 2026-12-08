@@ -1,0 +1,69 @@
+{
+  "normal": {
+    "count": 2,
+    "next": null,
+    "previous": null,
+    "results": [
+      {
+        "_class": "assessment",
+        "id": 982001,
+        "assessment_type": "multiple-choice",
+        "prompt": {
+          "question_plain": "What is 2 + 2?",
+          "question": "<p>What is 2 + 2?</p>",
+          "answers": [
+            {"id": 1, "text": "3"},
+            {"id": 2, "text": "4"}
+          ]
+        },
+        "correct_response": {"id": 2},
+        "section": "Section 1",
+        "related_lectures": [920001]
+      },
+      {
+        "_class": "assessment",
+        "id": 982002,
+        "assessment_type": "true-false",
+        "prompt": {
+          "question_plain": "The course has two chapters.",
+          "question": "<p>The course has two chapters.</p>",
+          "answers": [
+            {"id": 3, "text": "True"},
+            {"id": 4, "text": "False"}
+          ]
+        },
+        "correct_response": {"id": 3},
+        "section": "Section 2",
+        "related_lectures": []
+      }
+    ]
+  },
+  "coding_assignment": {
+    "count": 1,
+    "next": null,
+    "previous": null,
+    "results": [
+      {
+        "_class": "assessment",
+        "id": 982101,
+        "assessment_type": "coding-problem",
+        "prompt": {
+          "instructions": "<p>Implement <code>fizzbuzz(n)</code>.</p>",
+          "test_files": [
+            {"id": 1, "filename": "test_fizzbuzz.py", "content": "def test_fizzbuzz(): assert fizzbuzz(3) == 'Fizz'"}
+          ],
+          "solution_files": []
+        },
+        "correct_response": null,
+        "section": null,
+        "related_lectures": []
+      }
+    ]
+  },
+  "no_questions": {
+    "count": 0,
+    "next": null,
+    "previous": null,
+    "results": []
+  }
+}

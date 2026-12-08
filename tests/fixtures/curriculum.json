@@ -1,0 +1,314 @@
+{
+  "count": 10,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "_class": "chapter",
+      "id": 910001,
+      "title": "Getting Started",
+      "object_index": 1
+    },
+    {
+      "_class": "lecture",
+      "id": 920001,
+      "title": "Welcome",
+      "object_index": 2,
+      "created": "2024-01-05T09:00:00Z",
+      "description": "<p>An overview of the course.</p>",
+      "download_url": "/api-2.0/users/me/subscribed-courses/900001/lectures/920001/download?fields[asset]=@min,status,delayed_asset_message,processing_errors,time_estimation,media_license_token,media_sources,thumbnail_url,captions,thumbnail_sprite,created",
+      "asset": {
+        "id": 960001,
+        "asset_type": "Video",
+        "title": "960001",
+        "filename": null,
+        "status": 1,
+        "is_external": false,
+        "course_is_drmed": false,
+        "media_license_token": "FAKE_MEDIA_LICENSE_TOKEN_960001",
+        "length": 185,
+        "delayed_asset_message": null,
+        "processing_errors": [],
+        "media_sources": [],
+        "stream_urls": {
+          "Video": [
+            {
+              "file": "https://media.example.invalid/assets/960001/1080.mp4?token=FAKE_TOKEN",
+              "label": "1080",
+              "type": "video/mp4"
+            },
+            {
+              "file": "https://media.example.invalid/assets/960001/720.mp4?token=FAKE_TOKEN",
+              "label": "720",
+              "type": "video/mp4"
+            },
+            {
+              "file": "https://media.example.invalid/assets/960001/480.mp4?token=FAKE_TOKEN",
+              "label": "480",
+              "type": "video/mp4"
+            },
+            {
+              "file": "https://media.example.invalid/assets/960001/hls/index.m3u8?token=FAKE_TOKEN",
+              "label": "Auto",
+              "type": "application/x-mpegURL"
+            }
+          ]
+        },
+        "captions": [
+          {
+            "_class": "caption",
+            "id": 971001,
+            "video_id": 960001,
+            "locale_id": "en_US",
+            "language": "en",
+            "ext": "vtt",
+            "url": "https://media.example.invalid/assets/960001/captions/en_US.vtt?token=FAKE_TOKEN",
+            "status": 1
+          },
+          {
+            "_class": "caption",
+            "id": 971002,
+            "video_id": 960001,
+            "locale_id": "de_DE",
+            "language": "de",
+            "ext": "vtt",
+            "url": "https://media.example.invalid/assets/960001/captions/de_DE.vtt?token=FAKE_TOKEN",
+            "status": 1
+          }
+        ],
+        "thumbnail_sprite": null,
+        "slides": [],
+        "slide_urls": [],
+        "download_urls": {
+          "Video": [
+            {
+              "file": "https://media.example.invalid/assets/960001/1080.mp4?token=FAKE_TOKEN",
+              "label": "1080",
+              "type": "video/mp4",
+              "ext": "mp4"
+            }
+          ]
+        },
+        "external_url": null
+      },
+      "supplementary_assets": [
+        {
+          "_class": "supplementary-asset",
+          "id": 971011,
+          "title": "Worksheet",
+          "asset_type": "File",
+          "status": 1,
+          "is_external": false,
+          "external_url": null,
+          "filename": "worksheet.pdf",
+          "download_urls": {
+            "File": [
+              {
+                "file": "https://media.example.invalid/supplementary-assets/971011/worksheet.pdf?token=FAKE_TOKEN",
+                "type": "file",
+                "ext": "pdf"
+              }
+            ]
+          }
+        },
+        {
+          "_class": "supplementary-asset",
+          "id": 971012,
+          "title": "Starter code",
+          "asset_type": "SourceCode",
+          "status": 1,
+          "is_external": false,
+          "external_url": null,
+          "filename": "starter.zip",
+          "download_urls": {
+            "SourceCode": [
+              {
+                "file": "https://media.example.invalid/supplementary-assets/971012/starter.zip?token=FAKE_TOKEN",
+                "type": "source_code",
+                "ext": "zip"
+              }
+            ]
+          }
+        },
+        {
+          "_class": "supplementary-asset",
+          "id": 971013,
+          "title": "GitHub repository",
+          "asset_type": "ExternalLink",
+          "status": 1,
+          "is_external": true,
+          "external_url": "https://github.com/example/example-course",
+          "download_urls": {
+            "ExternalLink": [
+              {
+                "file": "https://github.com/example/example-course",
+                "type": "external_link",
+                "ext": "url"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "_class": "lecture",
+      "id": 920002,
+      "title": "Course slides",
+      "object_index": 3,
+      "created": "2024-01-05T09:05:00Z",
+      "description": "<p>The slides used in this chapter.</p>",
+      "asset": {
+        "id": 960002,
+        "asset_type": "E-Book",
+        "title": "Course slides",
+        "filename": "course-slides.pdf",
+        "status": 1,
+        "is_external": false,
+        "course_is_drmed": false,
+        "media_license_token": null,
+        "download_urls": {
+          "E-Book": [
+            {
+              "file": "https://media.example.invalid/assets/960002/course-slides.pdf?token=FAKE_TOKEN",
+              "type": "ebook",
+              "ext": "pdf"
+            }
+          ]
+        },
+        "external_url": null
+      },
+      "supplementary_assets": []
+    },
+    {
+      "_class": "lecture",
+      "id": 920003,
+      "title": "Reading - the big picture",
+      "object_index": 4,
+      "created": "2024-01-05T09:10:00Z",
+      "description": "<p>A short article.</p>",
+      "asset": {
+        "id": 960003,
+        "asset_type": "Article",
+        "title": "Reading - the big picture",
+        "filename": null,
+        "status": 1,
+        "is_external": false,
+        "course_is_drmed": false,
+        "media_license_token": null,
+        "body": "<p>Before writing any code, it helps to know <strong>what</strong> the program has to do &amp; why.</p>",
+        "external_url": null
+      },
+      "supplementary_assets": []
+    },
+    {
+      "_class": "chapter",
+      "id": 910002,
+      "title": "Going Deeper",
+      "object_index": 5
+    },
+    {
+      "_class": "lecture",
+      "id": 920004,
+      "title": "Encrypted lecture",
+      "object_index": 6,
+      "created": "2024-01-06T10:00:00Z",
+      "description": "<p>A lecture protected with Widevine DRM.</p>",
+      "asset": {
+        "id": 960004,
+        "asset_type": "Video",
+        "title": "960004",
+        "filename": null,
+        "status": 1,
+        "is_external": false,
+        "course_is_drmed": true,
+        "media_license_token": "FAKE_MEDIA_LICENSE_TOKEN_960004",
+        "length": 240,
+        "delayed_asset_message": null,
+        "processing_errors": [],
+        "media_sources": [
+          {
+            "_class": "media-source",
+            "id": 981001,
+            "src": "https://media.example.invalid/assets/960004/manifest.mpd?token=FAKE_TOKEN",
+            "type": "application/dash+xml",
+            "status": 1
+          }
+        ],
+        "captions": [
+          {
+            "_class": "caption",
+            "id": 972001,
+            "video_id": 960004,
+            "locale_id": "en_US",
+            "language": "en",
+            "ext": "vtt",
+            "url": "https://media.example.invalid/assets/960004/captions/en_US.vtt?token=FAKE_TOKEN",
+            "status": 1
+          }
+        ],
+        "thumbnail_sprite": null,
+        "slides": [],
+        "slide_urls": [],
+        "download_urls": {},
+        "external_url": null
+      },
+      "supplementary_assets": []
+    },
+    {
+      "_class": "lecture",
+      "id": 920005,
+      "title": "No captions",
+      "object_index": 7,
+      "created": "2024-01-06T10:05:00Z",
+      "description": "<p>A lecture without captions.</p>",
+      "asset": {
+        "id": 960005,
+        "asset_type": "Video",
+        "title": "960005",
+        "filename": null,
+        "status": 1,
+        "is_external": false,
+        "course_is_drmed": false,
+        "media_license_token": "FAKE_MEDIA_LICENSE_TOKEN_960005",
+        "length": 95,
+        "media_sources": [],
+        "stream_urls": {
+          "Video": [
+            {
+              "file": "https://media.example.invalid/assets/960005/720.mp4?token=FAKE_TOKEN",
+              "label": "720",
+              "type": "video/mp4"
+            }
+          ]
+        },
+        "captions": [],
+        "thumbnail_sprite": null,
+        "slides": [],
+        "slide_urls": [],
+        "download_urls": {},
+        "external_url": null
+      },
+      "supplementary_assets": []
+    },
+    {
+      "_class": "quiz",
+      "id": 930001,
+      "title": "Chapter quiz",
+      "object_index": 8,
+      "type": "standard"
+    },
+    {
+      "_class": "practice",
+      "id": 940001,
+      "title": "Practice assignment",
+      "object_index": 9
+    },
+    {
+      "_class": "role-play",
+      "id": 950001,
+      "title": "Role play - kickoff",
+      "object_index": 10
+    }
+  ],
+  "portal_name": "www"
+}

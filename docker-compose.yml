@@ -5,9 +5,13 @@ services:
       context: .
       dockerfile: Dockerfile
     volumes:
+      # course downloads. On Linux create the folder first (`mkdir -p output`):
+      # the container runs as uid 1000 and can't write to a folder Docker creates as root
       - ./output:/app/out_dir:rw
-      # writable so keys fetched with --device are saved
+      # writable so keys fetched with --device are saved.
+      # Create the file first (`cp keyfile.example.json keyfile.json`), otherwise
+      # Docker will create a directory at ./keyfile.json instead of mounting a file.
       - ./keyfile.json:/app/keyfile.json:rw
       - ./devices:/app/devices:ro
     # COURSE_URL and UDEMY_BEARER are filled in by docker compose from the .env file
-    command: $COURSE_URL -b $UDEMY_BEARER -o /app/out_dir
+    command: ["$COURSE_URL", "-b", "$UDEMY_BEARER", "-o", "/app/out_dir"]

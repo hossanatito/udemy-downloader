@@ -1,8 +1,9 @@
-from webvtt import WebVTT
 import html
 import os
+
 from pysrt.srtitem import SubRipItem
 from pysrt.srttime import SubRipTime
+from webvtt import WebVTT
 
 
 def _to_srt_time(timestamp):
@@ -14,11 +15,9 @@ def convert(directory, filename):
     index = 0
     vtt_filepath = os.path.join(directory, filename + ".vtt")
     srt_filepath = os.path.join(directory, filename + ".srt")
-    with open(srt_filepath, mode='w', encoding='utf8', errors='ignore') as srt:
+    with open(srt_filepath, mode="w", encoding="utf8", errors="ignore") as srt:
         for caption in WebVTT().read(vtt_filepath):
             index += 1
             start = _to_srt_time(caption.start_time)
             end = _to_srt_time(caption.end_time)
-            srt.write(
-                SubRipItem(index, start, end, html.unescape(
-                    caption.text)).__str__() + "\n")
+            srt.write(SubRipItem(index, start, end, html.unescape(caption.text)).__str__() + "\n")
