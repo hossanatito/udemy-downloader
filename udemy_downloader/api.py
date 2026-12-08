@@ -205,10 +205,10 @@ class UdemyAPI:
             self.logger.warning(f"Quiz {quiz_id} has no questions")
             return None
 
-        is_only_one = len(quiz_json) == 1 and quiz_json[0]["_class"] == "assessment"
+        is_only_one = len(quiz_json) == 1 and quiz_json[0].get("_class") == "assessment"
         is_coding_assignment = is_only_one and quiz_json[0].get("assessment_type") == "coding-problem"
 
-        resp["_class"] = quiz_json[0]["_class"]
+        resp["_class"] = quiz_json[0].get("_class")
 
         if is_only_one and is_coding_assignment:
             assignment = quiz_json[0]
