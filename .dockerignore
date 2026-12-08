@@ -28,3 +28,8 @@ venv/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+
+# Not needed to run the program
+tests/
+docs/
+.github/

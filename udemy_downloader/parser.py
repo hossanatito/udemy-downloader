@@ -309,6 +309,8 @@ def extract_media_sources(sources: list, logger: logging.Logger | None = None) -
     extracted: list[dict] = []
     if sources and isinstance(sources, list):
         for source in sources:
+            if not isinstance(source, dict):
+                continue
             if source.get("type") == "application/dash+xml":
                 out = extract_mpd(source.get("src"), logger=logger)
                 if out:

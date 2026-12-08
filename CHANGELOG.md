@@ -3,6 +3,15 @@
 All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+-   A curriculum item without a `_class` no longer stops the run while the chapters and lectures are counted.
+-   A quiz question without a `_class` no longer stops the quiz from being saved.
+-   A DRM lecture's media sources that aren't objects are skipped instead of crashing the parser.
+-   The Docker image no longer includes the tests, docs and GitHub settings.
+
 ## 1.3.0 - 2026-12-08
 
 A pass over the whole program: it no longer stops on a lecture it can't make sense of, an interrupted download

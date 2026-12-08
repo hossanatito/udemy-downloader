@@ -237,8 +237,10 @@ class Udemy:
             self.course_data = self.api.extract_course_content(self.portal_name, self.course_id)
             self.course_data["portal_name"] = self.portal_name
 
-        chapter_count = len([x for x in self.course_data["results"] if x["_class"] == "chapter"])
-        lecture_count = len([x for x in self.course_data["results"] if x["_class"] == "lecture"])
+        # an item without a _class (or anything that isn't an object) is left out of the counts, not a crash
+        classes = [x.get("_class") for x in self.course_data.get("results") or [] if isinstance(x, dict)]
+        chapter_count = classes.count("chapter")
+        lecture_count = classes.count("lecture")
 
         self.logger.info(
             f"> Successfully fetched {chapter_count} chapters and {lecture_count} lectures for '{self.course_title}'"

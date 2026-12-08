@@ -534,3 +534,21 @@ def test_the_log_goes_to_the_console_and_to_a_file(make_app):
     assert [type(handler) for handler in handlers] == [logging.StreamHandler, logging.FileHandler]
     assert Path(handlers[1].baseFilename) == app.log_file_path
     assert app.logger.level == logging.WARNING
+
+
+def test_curriculum_items_without_a_class_are_left_out_of_the_counts(make_app, curriculum, logs):
+    app = make_app()
+    app.course_data = curriculum
+    app.course_id, app.course_title, app.course_slug, app.portal_name = (
+        COURSE_ID,
+        "Example Course",
+        COURSE_SLUG,
+        PORTAL_NAME,
+    )
+    app.course_data["results"] = app.course_data["results"] + [{"id": 1}, None, "not an item"]
+    app.save_content_file()
+
+    later = make_app(load_from_file=True)
+    later.get_course_content()
+
+    assert "> Successfully fetched 2 chapters and 5 lectures" in logs.text

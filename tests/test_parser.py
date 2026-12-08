@@ -12,6 +12,7 @@ from udemy_downloader.constants import LOGGER_NAME
 from udemy_downloader.parser import (
     extract_download,
     extract_m3u8,
+    extract_media_sources,
     extract_mpd,
     extract_subtitles,
     extract_supplementary_assets,
@@ -554,3 +555,8 @@ def test_upgrade_parsed_data_leaves_new_saved_files_alone():
     new = {"course_id": 1, "course_title": "The Title", "course_slug": "the-slug", "chapters": []}
 
     assert upgrade_parsed_data(new) == new
+
+
+def test_media_sources_that_are_not_objects_are_skipped():
+    # nothing here is a DASH manifest, so no manifest is fetched
+    assert extract_media_sources([None, "a string", 42, {"type": "video/mp4", "src": "x.mp4"}]) == []

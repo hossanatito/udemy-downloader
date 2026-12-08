@@ -392,6 +392,17 @@ def test_a_coding_problem_among_other_questions_makes_a_normal_quiz(load_json_fi
     assert len(quiz["contents"]) == 3
 
 
+def test_a_question_without_a_class_makes_a_normal_quiz():
+    question = {"id": 1, "assessment_type": "multiple-choice", "prompt": {"question": "<p>Why?</p>"}}
+    session = FakeSession({QUIZZES: FakeResponse(json_data={"results": [question]})})
+
+    quiz = UdemyAPI(session).get_quiz_with_info("www", 930001)
+
+    assert quiz["_class"] is None
+    assert quiz["_type"] == "normal-quiz"
+    assert quiz["contents"] == [question]
+
+
 def test_a_quiz_without_questions_is_reported_not_a_crash(load_json_fixture, caplog):
     """quiz_json[0] raised IndexError on an empty list."""
     session = FakeSession({QUIZZES: FakeResponse(json_data=load_json_fixture("quizzes.json")["no_questions"])})
