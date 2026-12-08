@@ -45,9 +45,10 @@ jobs:
       - name: Install Poetry
         run: pip install "poetry~=2.4"
 
-      # the tests marked `real_tools` run the real aria2c where it is installed, and are skipped otherwise
-      - name: Install aria2
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends aria2
+      # the tests marked `real_tools` run the real aria2c and ffmpeg where they are installed, and are skipped
+      # otherwise; the runner image ships aria2 but not ffmpeg
+      - name: Install aria2 and ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends aria2 ffmpeg
 
       - name: Install dependencies
         run: poetry install --no-interaction

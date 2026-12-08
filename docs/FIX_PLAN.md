@@ -22,7 +22,7 @@ after it. When every box in a track is ticked, change its status in the table be
 | 3 | C | Temp files and process state | `Udemy.py` (`handle_segments`, `_extract_m3u8`) | ✅ Done |
 | 3 | D | Data handling and logging | `Udemy.py` (`init_logger`, `save_keys`, `parse_course_data`, save/load) | ✅ Done |
 | 4 | — | Restructure `Udemy.py` (sequential) | whole package | ✅ Done |
-| 5 | — | Tests for every fix and the release | `tests/`, `README.md`, `CHANGELOG.md`, version | 🟨 In progress |
+| 5 | — | Tests for every fix and the release | `tests/`, `README.md`, `CHANGELOG.md`, version | ✅ Done |
 
 Legend: ⬜ Not started · 🟨 In progress · ✅ Done
 
@@ -232,10 +232,10 @@ missed.
 - [x] Test that a failing lecture is reported in the summary and the run continues.
       _`tests/test_run.py`: for a download that fails, an unexpected exception inside a lecture, a quiz, a caption
       and an asset._
-- [ ] CI is green on all supported Python versions.
-      _Not run on GitHub yet. Locally the suite passes on Python 3.13 and 3.14, and nothing in the code or the
-      tests needs anything newer than 3.11 (ruff, and a parse with `feature_version=(3, 11)`); 3.11 and 3.12
-      were not run._
+- [x] CI is green on all supported Python versions. _[#2](https://github.com/hossanatito/udemy-downloader/pull/2)_
+      _Green on GitHub: the linter and the suite on Python 3.11, 3.12 and 3.13 (Linux). The runner image ships
+      `aria2c` but not `ffmpeg`, so the one test that needs `ffmpeg` was skipped there; the workflow installs it
+      from here on. Locally the suite also passes on Python 3.14._
 - [x] Update `README.md` for any changed behaviour (caption names, Docker setup, new options).
 - [x] Bump the version in `pyproject.toml` and write release notes. _`1.3.0`; the notes are in `CHANGELOG.md`._
 
