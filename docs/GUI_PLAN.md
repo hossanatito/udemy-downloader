@@ -4,6 +4,11 @@ A plan for a desktop app that lets someone who has never opened a terminal save 
 It uses the same phase and track format as [`FIX_PLAN.md`](FIX_PLAN.md): finish one phase before the next, and
 work on the **tracks** (A, B, C…) inside a phase **in parallel**, because they touch different files.
 
+> **Platform: Windows only, for now.** The app is planned for Windows 10 and 11 (64-bit) only. No macOS or
+> Linux version is planned at this stage. The command-line tool keeps working on every platform as before.
+> The technology chosen below can run on macOS and Linux later, so adding them would mean new packaging and
+> testing work (see "Later: other platforms" at the end), not a rewrite.
+
 **How to mark progress:** tick an item's box (`- [x]`) when it is merged and add the commit or PR link after it.
 When every box in a track is ticked, set its status in the table below to ✅ Done.
 
@@ -41,7 +46,7 @@ cookie is, and they should never have to.
 
 - Lecture videos that aren't DRM-protected, captions, downloadable files, articles, quizzes, practice tests and
   role plays.
-- Windows, macOS and Linux, each with its own installer.
+- **Windows 10 and 11 (64-bit) only**, with one installer.
 - Signing in by reading the cookies of a browser the user is already logged into.
 
 **Out of scope (deliberately)**
@@ -50,6 +55,7 @@ cookie is, and they should never have to.
   screen for keys or device files. Making DRM removal easy for the general public adds legal risk under
   anti-circumvention laws (for example the US DMCA) on top of breaking Udemy's terms, so the command line stays
   the only way to do that.
+- **macOS and Linux versions of the app.** Not planned for now; they keep using the command line.
 - Pasting bearer tokens. That stays a command-line option.
 - Batch downloads of many courses at once (a possible later version).
 - Udemy's name, logo or colours in the app's branding. The app gets its own name and icon so it can't be
@@ -172,8 +178,8 @@ protected, a lecture's video is missing, and an unexpected error (with "Copy det
 Vite and Tailwind v4**, packaged with **PyInstaller**.
 
 - The download code stays in Python and is called directly, with no command line in between.
-- pywebview uses the system's own web view (WebView2 on Windows, WebKit on macOS, GTK or Qt on Linux), so the app
-  stays small and looks native enough.
+- pywebview uses Windows' own web view (Microsoft Edge WebView2, built into Windows 11 and installed on
+  up-to-date Windows 10), so the app stays small and looks native enough.
 - The frontend is built to static files at release time; users never need Node.js.
 - Python and JavaScript talk through pywebview's `js_api` (calls from the page) and `evaluate_js` (progress
   events pushed to the page).
@@ -187,9 +193,10 @@ dated and is hard to make accessible).
 ## Phase 0: Decisions to sign off
 
 - [ ] Agree the scope above, including leaving DRM-protected lectures out of the app.
+- [ ] Confirm the app is Windows-only (Windows 10 and 11, 64-bit) for now.
 - [ ] Choose the app's own name and icon (no Udemy branding).
 - [ ] Confirm the technology (pywebview + React/Vite/Tailwind + PyInstaller).
-- [ ] Decide whether to pay for code signing (see Phase 4) or ship unsigned builds at first.
+- [ ] Decide whether to pay for a Windows code-signing certificate (see Phase 4) or ship unsigned builds at first.
 - [ ] Decide on licensing of the bundled tools: use an LGPL build of ffmpeg, include aria2c (GPL) and yt-dlp
       (Unlicense), and list them with their licences in an "About" screen.
 
@@ -226,12 +233,14 @@ The command-line code assumes a terminal. These changes let a GUI drive it, and 
 
 ### Track 1C: Packaging spike
 
-- [ ] A "hello world" pywebview window packaged with PyInstaller for Windows, macOS and Linux, built in GitHub
-      Actions.
-- [ ] Bundle ffmpeg, aria2c and yt-dlp for each platform and architecture (including Apple Silicon) and check
-      they run from inside the package.
+- [ ] A "hello world" pywebview window packaged with PyInstaller for Windows (64-bit), built on a Windows runner
+      in GitHub Actions.
+- [ ] Bundle the Windows builds of ffmpeg, aria2c and yt-dlp and check they run from inside the package,
+      including from a folder whose path has spaces and non-English characters.
 - [ ] Measure installer size and start-up time, and record them in this document.
 - [ ] Check that WebView2 is present or installed automatically on Windows 10 and 11.
+- [ ] Check the app runs for a standard (non-administrator) Windows user and isn't flagged by Microsoft
+      Defender.
 
 ## Phase 2: Build (all tracks in parallel)
 
@@ -264,7 +273,7 @@ Needs Phase 1A's interfaces agreed (they can be stubbed while 1A is finished).
 
 ## Phase 3: Wire up and polish
 
-- [ ] Swap the mock bridge for the real one and run a full download of a free course on each platform.
+- [ ] Swap the mock bridge for the real one and run a full download of a free course on Windows 10 and on Windows 11.
 - [ ] Keyboard: every action reachable with Tab, Enter and Space; visible focus ring; Escape closes dialogs.
 - [ ] Screen readers: labels on every control, progress announced in a polite live region at sensible
       intervals, not every percent.
@@ -275,11 +284,12 @@ Needs Phase 1A's interfaces agreed (they can be stubbed while 1A is finished).
 
 ## Phase 4: Installers and distribution
 
-- [ ] Windows installer (`.exe` or `.msi`), macOS `.dmg` (Apple Silicon and Intel), Linux AppImage, built by
-      GitHub Actions on every release tag.
-- [ ] Code signing: a Windows certificate and an Apple Developer account with notarisation. Without these,
-      Windows SmartScreen and macOS Gatekeeper show "unknown developer" warnings that put off exactly this
-      audience. If you ship unsigned at first, add step-by-step screenshots for getting past the warning.
+- [ ] A Windows installer (`.exe` or `.msi`) that installs for the current user without needing administrator
+      rights, adds a Start menu shortcut and has a normal uninstaller. Built by GitHub Actions on every release
+      tag.
+- [ ] Code signing with a Windows code-signing certificate. Without it, Windows SmartScreen shows an "unknown
+      publisher" warning that puts off exactly this audience. If you ship unsigned at first, add step-by-step
+      screenshots for getting past the warning.
 - [ ] An "update available" notice that checks GitHub releases (no automatic installs).
 - [ ] Checksums published with each release.
 
@@ -318,7 +328,8 @@ Phase 5:  [Usability test + release]
 | No code signing | Users are scared off by security warnings | Budget for certificates, or document the warning with screenshots. |
 | Bundled tool licences | Legal problems with redistribution | LGPL ffmpeg build, licence list in About, source links. |
 | Trademark | Takedown if it looks official | Own name and icon, no Udemy logo or colours. |
-| Maintenance of three platforms | Slow fixes | All builds and smoke tests in CI from Phase 1C onwards. |
+| Users on macOS or Linux ask for the app | Requests the project can't serve yet | Point them to the command line in the README, and keep "Later: other platforms" below as the path. |
+| Windows-only test coverage | Problems on other Windows setups go unnoticed | Windows build and smoke test in CI from Phase 1C onwards; test on both Windows 10 and 11. |
 
 ## Design checklist before release
 
@@ -333,3 +344,14 @@ Phase 5:  [Usability test + release]
 - [ ] Every animation is there to show feedback or a state change, and turns off with reduced motion.
 - [ ] Icons are all Phosphor, with accessible names.
 - [ ] No em-dashes, no jargon, every error says what to do next.
+
+## Later: other platforms (not planned)
+
+Kept here only so the choice stays cheap to reverse. Nothing below is part of the current plan.
+
+- pywebview, the React frontend and the Phase 1A core changes all work on macOS and Linux, so no app code would
+  need rewriting.
+- New work would be: packaging (`.dmg` for Apple Silicon and Intel, AppImage for Linux), bundling ffmpeg,
+  aria2c and yt-dlp for those systems, an Apple Developer account for notarisation, and testing on each.
+- Until then, keep platform-specific code (folder defaults, keeping the computer awake, opening a folder) behind
+  one small module, so another platform only needs its own version of that module.
