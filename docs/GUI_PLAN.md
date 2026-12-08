@@ -17,7 +17,7 @@ When every box in a track is ticked, set its status in the table below to ✅ Do
 | Phase | Track | Area | Files | Status |
 | ----- | ----- | ---- | ----- | ------ |
 | 0 | — | Decisions to sign off | this document | ✅ Done |
-| 1 | A | Make the core embeddable | `udemy_downloader/*.py` | ⬜ Not started |
+| 1 | A | Make the core embeddable | `udemy_downloader/*.py` | 🟨 In progress |
 | 1 | B | Design: wireframes, copy and error catalogue | `docs/gui/` | ⬜ Not started |
 | 1 | C | Packaging spike | `packaging/`, `.github/workflows/` | ⬜ Not started |
 | 2 | A | Python bridge | `udemy_downloader/gui/bridge.py` | ⬜ Not started |
@@ -223,11 +223,12 @@ Signed off on 2026-12-08.
 
 The command-line code assumes a terminal. These changes let a GUI drive it, and they make the CLI better too.
 
-- [ ] Replace the 19 `sys.exit()` calls in `Udemy.py` and `api.py` with specific exceptions (`NotSignedIn`,
+- [x] Replace the 19 `sys.exit()` calls in `Udemy.py` and `api.py` with specific exceptions (`NotSignedIn`,
       `NotEnrolled`, `CourseNotFound`, `BlockedByUdemy`, `KeyfileError`, ...). Only `main.py` turns them into
-      exit codes.
-- [ ] Replace the `input("(y/n)")` prompt in `print_course_info` with a confirmation callback that the CLI
-      answers on the terminal and the GUI answers with a dialog.
+      exit codes. _Done: `udemy_downloader/errors.py`; the output-path check in `main.py` raises too._
+- [x] Replace the `input("(y/n)")` prompt in `print_course_info` with a confirmation callback that the CLI
+      answers on the terminal and the GUI answers with a dialog. _Done: `Udemy(config, confirm=...)`, with
+      `terminal_confirm` in `udemy_downloader/prompts.py` as the default._
 - [ ] Add a progress-event interface (lecture started, bytes downloaded, lecture finished or failed or
       skipped, run finished) that the download code calls. The CLI keeps logging; the GUI updates its list.
 - [ ] Read aria2c's and yt-dlp's progress output and turn it into those events (percentage, speed, size).

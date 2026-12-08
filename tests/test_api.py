@@ -22,6 +22,7 @@ from udemy_downloader.constants import (
     ROLE_PLAY_URL,
     SUBSCRIPTION_COURSES_URL,
 )
+from udemy_downloader.errors import BlockedByUdemy, CourseNotFound, InvalidCourseUrl, NetworkError, NotSignedIn
 from udemy_downloader.Session import Session
 
 from helpers import COURSE_ID, COURSE_SLUG, FakeResponse, FakeSession, fixture_text
@@ -120,38 +121,37 @@ def test_get_json_handles_an_error_body_that_is_no_object(caplog):
 
 
 @pytest.mark.parametrize("status_code", [401, 403])
-def test_get_json_stops_with_a_hint_when_udemy_sends_a_login_page(caplog, status_code):
+def test_get_json_stops_with_a_hint_when_udemy_sends_a_login_page(status_code):
     api = UdemyAPI(FakeSession({COURSE_INFO_URL: FakeResponse(status_code, text="<html>Please log in</html>")}))
 
-    with caplog.at_level(logging.WARNING, logger=LOGGER_NAME), pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(NotSignedIn) as error:
         api.get_json(COURSE_INFO_URL)
 
-    assert exit_info.value.code == 1
-    assert f"unexpected response (HTTP {status_code})" in caplog.text
-    assert "Check that your bearer token or browser cookies are valid" in caplog.text
+    assert error.value.status_code == status_code
+    assert f"unexpected response (HTTP {status_code})" in str(error.value)
+    assert "Check that your bearer token or browser cookies are valid" in str(error.value)
 
 
 def test_get_json_stops_when_udemy_sends_something_else(caplog):
     api = UdemyAPI(FakeSession({COURSE_INFO_URL: FakeResponse(503, text="<html>Just a moment...</html>")}))
 
-    with caplog.at_level(logging.DEBUG, logger=LOGGER_NAME), pytest.raises(SystemExit) as exit_info:
+    with caplog.at_level(logging.DEBUG, logger=LOGGER_NAME), pytest.raises(BlockedByUdemy) as error:
         api.get_json(COURSE_INFO_URL)
 
-    assert exit_info.value.code == 1
-    assert "try again later" in caplog.text
-    assert "bearer token" not in caplog.text
+    assert error.value.status_code == 503
+    assert "try again later" in str(error.value)
+    assert "bearer token" not in str(error.value)
     # the body goes to the debug log
     assert "Response body: <html>Just a moment...</html>" in caplog.text
 
 
-def test_get_json_stops_when_udemy_cannot_be_reached(caplog):
+def test_get_json_stops_when_udemy_cannot_be_reached():
     api = UdemyAPI(FakeSession({COURSE_INFO_URL: requests.exceptions.ConnectionError("offline")}))
 
-    with caplog.at_level(logging.WARNING, logger=LOGGER_NAME), pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(NetworkError) as error:
         api.get_json(COURSE_INFO_URL)
 
-    assert exit_info.value.code == 1
-    assert "Couldn't reach Udemy: offline. Check your internet connection" in caplog.text
+    assert "Couldn't reach Udemy: offline. Check your internet connection" in str(error.value)
 
 
 # --- get_all_pages -----------------------------------------------------------------------------------------
@@ -287,15 +287,14 @@ def test_a_subscription_course_is_read_from_its_page_straight_away():
     assert session.requests == [COURSE_PAGE_URL, COURSE_INFO_URL]
 
 
-def test_a_course_page_without_its_data_stops_with_the_causes(caplog):
+def test_a_course_page_without_its_data_stops_with_the_causes():
     session = FakeSession({COURSE_PAGE_URL: FakeResponse(text="<html><body>Please log in</body></html>")})
 
-    with caplog.at_level(logging.ERROR, logger=LOGGER_NAME), pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(CourseNotFound) as error:
         UdemyAPI(session).extract_course_info(COURSE_PAGE_URL, is_subscription_course=True)
 
-    assert exit_info.value.code == 1
-    assert "Could not find course data" in caplog.text
-    assert "cookies.txt" in caplog.text and "should end with /learn" in caplog.text
+    assert "Could not find course data" in str(error.value)
+    assert "cookies.txt" in str(error.value) and "should end with /learn" in str(error.value)
     assert session.terminated
 
 
@@ -309,10 +308,8 @@ def test_a_course_that_cannot_be_found_at_all_stops():
         }
     )
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(CourseNotFound, match="not enrolled"):
         UdemyAPI(session).extract_course_info(COURSE_PAGE_URL, is_subscription_course=True)
-
-    assert exit_info.value.code == 1
 
 
 def test_course_info_that_is_an_error_is_passed_on_for_the_caller_to_report():
@@ -328,14 +325,12 @@ def test_course_info_that_is_an_error_is_passed_on_for_the_caller_to_report():
     assert (course_id, portal_name, info) == (None, "www", {"detail": "Permission denied."})
 
 
-def test_extract_course_info_stops_on_a_url_without_a_course(caplog):
+def test_extract_course_info_stops_on_a_url_without_a_course():
     session = FakeSession()
 
-    with caplog.at_level(logging.ERROR, logger=LOGGER_NAME), pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(InvalidCourseUrl, match="Could not extract course name from URL"):
         UdemyAPI(session).extract_course_info("https://www.udemy.com/")
 
-    assert exit_info.value.code == 1
-    assert "Could not extract course name from URL" in caplog.text
     assert session.requests == []
 
 

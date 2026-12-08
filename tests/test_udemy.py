@@ -12,6 +12,15 @@ from types import SimpleNamespace
 import pytest
 
 from udemy_downloader.constants import COURSE_SEARCH, CURRICULUM_ITEMS_URL
+from udemy_downloader.errors import (
+    BlockedByUdemy,
+    Cancelled,
+    ConfirmationUnavailable,
+    CourseNotFound,
+    KeyfileError,
+    NotSignedIn,
+    SetupError,
+)
 
 from helpers import (
     CHAPTER_ONE,
@@ -46,11 +55,10 @@ def test_missing_or_old_tools_stop_the_run(make_app, monkeypatch, logs, aria2c, 
     monkeypatch.setattr("udemy_downloader.Udemy.check_for_ffmpeg", lambda: ffmpeg)
     app = make_app()
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(SetupError) as error:
         app.pre_check()
 
-    assert exit_info.value.code == 1
-    assert stopped_by in logs.text
+    assert stopped_by in str(error.value)
 
 
 @pytest.mark.parametrize(
@@ -72,11 +80,10 @@ def test_new_enough_tools_pass(make_app, monkeypatch, logs, version, message):
 
 
 def test_a_missing_device_file_stops_the_run(make_app, logs):
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(SetupError) as error:
         make_app(device="mine")
 
-    assert exit_info.value.code == 1
-    assert "mine.wvd" in logs.text and "not found" in logs.text
+    assert "mine.wvd" in str(error.value) and "not found" in str(error.value)
 
 
 # --- login --------------------------------------------------------------------------------------------------
@@ -95,11 +102,8 @@ def test_the_bearer_token_is_sent_and_the_apps_own_login_is_dropped(make_app):
 def test_without_a_token_or_a_browser_the_run_stops(make_app, logs):
     app = make_app()
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(NotSignedIn, match="No bearer token was provided"):
         app.update_auth()
-
-    assert exit_info.value.code == 1
-    assert "No bearer token was provided" in logs.text
 
 
 COOKIES = (
@@ -125,11 +129,8 @@ def test_a_visit_that_udemy_turns_away_stops_the_run(make_app, monkeypatch, logs
     app = make_app()
     monkeypatch.setattr(app.session, "visit", lambda portal_name: False)
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(BlockedByUdemy, match="Cloudflare"):
         app.visit()
-
-    assert exit_info.value.code == 1
-    assert "Cloudflare" in logs.text
 
 
 # --- course information -----------------------------------------------------------------------------------------
@@ -165,12 +166,11 @@ def test_course_info_that_cannot_be_loaded_stops_with_a_clear_message(make_app, 
     no_title = {"count": 1, "next": None, "results": [{"id": COURSE_ID, "published_title": COURSE_SLUG}]}
     app = make_app(routes={SEARCH_URL: FakeResponse(json_data=no_title)})
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(CourseNotFound) as error:
         app.get_course_info()
 
-    assert exit_info.value.code == 1
-    assert "Could not load the course information" in logs.text
-    assert "enrolled" in logs.text
+    assert "Could not load the course information" in str(error.value)
+    assert "enrolled" in str(error.value)
     assert "Traceback" not in logs.text
 
 
@@ -226,12 +226,10 @@ def test_a_course_with_many_lectures_is_not_listed_without_a_terminal_to_confirm
     app = make_app(info=True)
     app.parsed_data = with_many_lectures(parsed_course)
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(ConfirmationUnavailable, match="Re-run with --yes to continue anyway"):
         app.print_course_info()
 
-    assert exit_info.value.code == 1
     assert "This course has a lot of lectures!" in logs.text
-    assert "Re-run with --yes to continue anyway" in logs.text
 
 
 def test_a_course_with_many_lectures_is_listed_with_yes(make_app, parsed_course, logs):
@@ -244,25 +242,42 @@ def test_a_course_with_many_lectures_is_listed_with_yes(make_app, parsed_course,
 
 
 @pytest.mark.parametrize(
-    ("answer", "exit_code", "message"),
-    [("n", 0, "Probably wise"), ("y", None, "> Lecture: 101 Lecture")],
+    "answer",
+    ["n", "y"],
 )
 def test_a_course_with_many_lectures_is_listed_after_a_yes_in_a_terminal(
-    make_app, parsed_course, logs, monkeypatch, answer, exit_code, message
+    make_app, parsed_course, logs, monkeypatch, answer
 ):
     app = make_app(info=True)
     app.parsed_data = with_many_lectures(parsed_course)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr(builtins, "input", lambda prompt: answer)
 
-    if exit_code is None:
+    if answer == "y":
         app.print_course_info()
+        assert "> Lecture: 101 Lecture" in logs.text
     else:
-        with pytest.raises(SystemExit) as exit_info:
+        with pytest.raises(Cancelled, match="Probably wise") as error:
             app.print_course_info()
-        assert exit_info.value.code == exit_code
+        # stopping on purpose isn't a failure
+        assert error.value.exit_code == 0
 
-    assert message in logs.text
+
+def test_the_question_about_many_lectures_can_be_answered_by_the_caller(make_app, parsed_course, logs):
+    """The desktop app asks in a dialog instead of the terminal."""
+    questions = []
+
+    def confirm(question):
+        questions.append(question)
+        return True
+
+    app = make_app(info=True, confirm=confirm)
+    app.parsed_data = with_many_lectures(parsed_course)
+
+    app.print_course_info()
+
+    assert questions == ["Continue?"]
+    assert "> Lecture: 101 Lecture" in logs.text
 
 
 # --- keys --------------------------------------------------------------------------------------------------------
@@ -273,11 +288,9 @@ def test_a_keyfile_that_is_a_folder_stops_with_an_explanation(make_app, logs):
     app = make_app()
     app.key_file_path.mkdir()
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(KeyfileError, match="is a folder, not a file"):
         app.load_keys()
 
-    assert exit_info.value.code == 1
-    assert "is a folder, not a file" in logs.text
     assert "Traceback" not in logs.text
 
 
@@ -285,11 +298,9 @@ def test_a_keyfile_that_is_no_json_stops_with_the_reason(make_app, logs):
     app = make_app()
     app.key_file_path.write_text('{"key": ', encoding="utf8")
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(KeyfileError, match="isn't valid JSON"):
         app.load_keys()
 
-    assert exit_info.value.code == 1
-    assert "isn't valid JSON" in logs.text
     assert "Traceback" not in logs.text
 
 
@@ -297,11 +308,8 @@ def test_a_keyfile_that_holds_no_object_stops(make_app, logs):
     app = make_app()
     app.key_file_path.write_text("[1, 2]", encoding="utf8")
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(KeyfileError, match="must contain a JSON object"):
         app.load_keys()
-
-    assert exit_info.value.code == 1
-    assert "must contain a JSON object" in logs.text
 
 
 def test_the_keys_of_the_keyfile_are_shared_with_the_downloader(make_app):

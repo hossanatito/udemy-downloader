@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## Unreleased
 
+### Changed
+
+-   Errors that stop a run are now raised as typed exceptions (`udemy_downloader/errors.py`) instead of ending the
+    program from deep inside the code. The command line logs the same messages and exits with the same codes as
+    before; other programs (such as the planned desktop app) can catch them.
+-   The "this course has a lot of lectures" question for `--info` is asked through a `confirm` function that can be
+    passed to `Udemy`. The command line still asks in the terminal.
+
 ### Fixed
 
 -   A curriculum item without a `_class` no longer stops the run while the chapters and lectures are counted.

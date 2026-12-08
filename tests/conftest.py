@@ -205,14 +205,14 @@ def make_app(tmp_path, monkeypatch, app_logger, load_json_fixture):
         Path(output_path).write_bytes(b"a DRM lecture, decrypted and merged")
         return True
 
-    def _make(routes=None, **config_overrides) -> Udemy:
+    def _make(routes=None, confirm=None, **config_overrides) -> Udemy:
         config = DownloadConfig(
             course_url=EXAMPLE_COURSE_URL,
             base_dir=tmp_path / "base",
             out=tmp_path / "out",
             **config_overrides,
         )
-        app = Udemy(config)
+        app = Udemy(config, confirm=confirm) if confirm is not None else Udemy(config)
         created.append(app)
         all_routes = default_routes(load_json_fixture)
         all_routes.update(routes or {})

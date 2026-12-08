@@ -1,10 +1,12 @@
 import argparse
+import logging
 import re
 import sys
 from pathlib import Path
 
 from udemy_downloader.config import DownloadConfig
-from udemy_downloader.constants import NVENC_PRESETS, X265_PRESETS
+from udemy_downloader.constants import LOGGER_NAME, NVENC_PRESETS, X265_PRESETS
+from udemy_downloader.errors import Cancelled, DownloaderError, SetupError
 from udemy_downloader.Udemy import Udemy
 from udemy_downloader.utils import parse_chapter_filter
 
@@ -232,6 +234,18 @@ def main():
     del args.log_level
 
     config = DownloadConfig(**vars(args))
+    try:
+        run(config)
+    except Cancelled as error:
+        logging.getLogger(LOGGER_NAME).info(str(error))
+        sys.exit(error.exit_code)
+    except DownloaderError as error:
+        logging.getLogger(LOGGER_NAME).fatal(str(error))
+        sys.exit(error.exit_code)
+
+
+def run(config: DownloadConfig):
+    """Download a course from the command line; raises a DownloaderError when something stops the run"""
     udemy = Udemy(config)
 
     udemy.pre_check()
@@ -239,8 +253,7 @@ def main():
     if config.out:
         out_path = Path(config.out)
         if out_path.is_file():
-            udemy.logger.error("The output path is a file")
-            sys.exit(1)
+            raise SetupError("The output path is a file")
         udemy.download_dir = out_path
 
     udemy.logger.info(f"Output directory set to {udemy.download_dir}")

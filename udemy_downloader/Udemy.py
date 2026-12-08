@@ -4,7 +4,6 @@ import logging
 import os
 import re
 import shutil
-import sys
 import time
 from http.cookiejar import CookieJar, MozillaCookieJar
 from pathlib import Path
@@ -19,6 +18,15 @@ from udemy_downloader.api import UdemyAPI, extract_course_name
 from udemy_downloader.config import AppPaths, DownloadConfig
 from udemy_downloader.constants import HEADERS, LOGGER_NAME
 from udemy_downloader.downloader import MediaDownloader
+from udemy_downloader.errors import (
+    BlockedByUdemy,
+    Cancelled,
+    CourseNotFound,
+    InvalidCourseUrl,
+    KeyfileError,
+    NotSignedIn,
+    SetupError,
+)
 from udemy_downloader.parser import (
     DOWNLOADABLE_ASSETS,
     HEIGHT_TO_WIDTH,
@@ -27,6 +35,7 @@ from udemy_downloader.parser import (
     strip_media_license_tokens,
     upgrade_parsed_data,
 )
+from udemy_downloader.prompts import Confirm, terminal_confirm
 from udemy_downloader.Session import Session
 from udemy_downloader.utils import (
     check_for_aria,
@@ -49,8 +58,10 @@ __all__ = ["DOWNLOADABLE_ASSETS", "HEIGHT_TO_WIDTH", "Udemy"]
 
 
 class Udemy:
-    def __init__(self, config: DownloadConfig):
+    def __init__(self, config: DownloadConfig, confirm: Confirm = terminal_confirm):
         self.config = config
+        # asks yes/no questions: in the terminal for the command line, in a dialog for the desktop app
+        self.confirm = confirm
         self.chapter_filter: set[int] | None = None
         self.keys: dict[str, str] = {}
         self.cj: CookieJar | None = None
@@ -107,8 +118,7 @@ class Udemy:
         if config.device:
             self.device_path = self.devices_dir / f"{config.device}.wvd"
             if not self.device_path.exists():
-                self.logger.error(f"Device file {self.device_path.relative_to(self.home_dir)} not found!")
-                sys.exit(1)
+                raise SetupError(f"Device file {self.device_path.relative_to(self.home_dir)} not found!")
             self.device = Device.load(self.device_path)
             self.cdm = Cdm.from_device(self.device)
 
@@ -150,12 +160,10 @@ class Udemy:
         is_ffmpeg_installed, ffmpeg_version = check_for_ffmpeg()
 
         if not is_aria_installed:
-            self.logger.fatal("> Failed to find Aria2c!")
-            sys.exit(1)
+            raise SetupError("> Failed to find Aria2c!")
 
         if not is_ffmpeg_installed:
-            self.logger.fatal("> Failed to find FFmpeg!")
-            sys.exit(1)
+            raise SetupError("> Failed to find FFmpeg!")
 
         # ffmpeg version check, 5.0+ is required
         match = re.search(r"ffmpeg version (\d+)\.(\d+)", ffmpeg_version or "")
@@ -165,32 +173,28 @@ class Udemy:
             if major_version >= 5:
                 self.logger.info(f"Found FFmpeg version {major_version}.{minor_version}")
             else:
-                self.logger.fatal(
+                raise SetupError(
                     f"FFmpeg version {major_version}.{minor_version} is too old! Please update to version 5 or higher."
                 )
-                sys.exit(1)
         else:
             self.logger.warning("Failed to extract FFmpeg version.")
 
     def visit(self) -> None:
         parsed = extract_course_name(self.config.course_url)
         if not parsed:
-            self.logger.fatal(f"Could not extract portal name from URL: {self.config.course_url}")
-            sys.exit(1)
+            raise InvalidCourseUrl(f"Could not extract portal name from URL: {self.config.course_url}")
         portal_name, _ = parsed
         if not self.session.visit(portal_name):
-            self.logger.fatal(
+            raise BlockedByUdemy(
                 "> Visit request failed, Udemy's Cloudflare protection may be blocking requests. Try again later."
             )
-            sys.exit(1)
 
     def update_auth(self) -> None:
         if self.config.bearer_token:
             self.session._set_auth_headers(self.config.bearer_token)
         else:
             if self.config.browser is None:
-                self.logger.error("No bearer token was provided, and no browser for cookie extraction was specified.")
-                sys.exit(1)
+                raise NotSignedIn("No bearer token was provided, and no browser for cookie extraction was specified.")
 
             self.logger.debug("No bearer token was provided, attempting to use browser cookies.")
 
@@ -220,10 +224,9 @@ class Udemy:
             self.course_id = course_id
             self.portal_name = portal_name
             if not course_id or not isinstance(course_info, dict) or not course_info.get("title"):
-                self.logger.fatal(
+                raise CourseNotFound(
                     "Could not load the course information. Check that the course URL is correct and that you are enrolled in the course."
                 )
-                sys.exit(1)
 
             self.course_title = sanitize_filename(course_info["title"])
             self.course_slug = course_info.get("published_title")
@@ -321,13 +324,8 @@ class Udemy:
             self.logger.warning(
                 "This course has a lot of lectures! Fetching all the information can take a long time as well as spams Udemy's servers. It is NOT recommended to continue! Are you sure you want to do this?"
             )
-            if not sys.stdin.isatty():
-                self.logger.info("No terminal to confirm in. Re-run with --yes to continue anyway.")
-                sys.exit(1)
-            yn = input("(y/n): ")
-            if yn.lower() != "y":
-                self.logger.info("Probably wise. Please remove the --info argument and try again.")
-                sys.exit(0)
+            if not self.confirm("Continue?"):
+                raise Cancelled("Probably wise. Please remove the --info argument and try again.")
 
         self.logger.info(f"> Course: {course_title}")
         self.logger.info(f"> Total Chapters: {chapter_count}")
@@ -651,25 +649,21 @@ class Udemy:
     def load_keys(self) -> None:
         if self.key_file_path.is_dir():
             # Docker creates a folder with this name when the keyfile doesn't exist on the host
-            self.logger.error(
+            raise KeyfileError(
                 f"'{self.key_file_path}' is a folder, not a file. Remove the folder and create the file, e.g. by copying keyfile.example.json."
             )
-            sys.exit(1)
         if self.key_file_path.exists():
             try:
                 with self.key_file_path.open("r", encoding="utf8") as keyfile:
                     loaded = json.loads(keyfile.read())
             except ValueError as error:
-                self.logger.error(f"The keyfile '{self.key_file_path}' isn't valid JSON: {error}")
-                sys.exit(1)
+                raise KeyfileError(f"The keyfile '{self.key_file_path}' isn't valid JSON: {error}") from error
             except OSError as error:
-                self.logger.error(f"Could not read the keyfile '{self.key_file_path}': {error}")
-                sys.exit(1)
+                raise KeyfileError(f"Could not read the keyfile '{self.key_file_path}': {error}") from error
             if not isinstance(loaded, dict):
-                self.logger.error(
+                raise KeyfileError(
                     f"The keyfile '{self.key_file_path}' must contain a JSON object of key ids and keys"
                 )
-                sys.exit(1)
             # mutate in place so self.downloader.keys keeps the same reference
             self.keys.clear()
             self.keys.update(loaded)

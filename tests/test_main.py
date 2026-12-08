@@ -1,11 +1,14 @@
 """Tests for the command line (main.py)."""
 
 import argparse
+import logging
 import sys
 
 import pytest
 
 from udemy_downloader.config import DownloadConfig
+from udemy_downloader.constants import LOGGER_NAME
+from udemy_downloader.errors import Cancelled, NotSignedIn, SetupError
 from udemy_downloader.main import chapter_filter, course_url, int_in_range, main
 
 from helpers import EXAMPLE_COURSE_URL
@@ -213,3 +216,50 @@ def test_a_quality_outside_the_range_is_rejected(monkeypatch, capsys):
     error = usage_error(monkeypatch, capsys, EXAMPLE_COURSE_URL, "-q", "5000")
 
     assert "must be between 1 and 4320, got 5000" in error
+
+
+# --- errors that stop the run ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("error", "exit_code", "level"),
+    [
+        (NotSignedIn("No bearer token was provided"), 1, "CRITICAL"),
+        (SetupError("> Failed to find FFmpeg!"), 1, "CRITICAL"),
+        (Cancelled("Probably wise. Please remove the --info argument and try again."), 0, "INFO"),
+    ],
+)
+def test_an_error_that_stops_the_run_is_logged_and_becomes_the_exit_code(
+    monkeypatch, caplog, error, exit_code, level
+):
+    def fake_udemy(config):
+        raise error
+
+    monkeypatch.setattr("udemy_downloader.main.Udemy", fake_udemy)
+    monkeypatch.setattr(sys, "argv", ["udl", EXAMPLE_COURSE_URL])
+
+    with caplog.at_level(logging.INFO, logger=LOGGER_NAME), pytest.raises(SystemExit) as exit_info:
+        main()
+
+    assert exit_info.value.code == exit_code
+    assert [(record.levelname, record.getMessage()) for record in caplog.records] == [(level, str(error))]
+
+
+def test_an_output_path_that_is_a_file_stops_the_run(monkeypatch, tmp_path, caplog):
+    class App:
+        def __init__(self, config):
+            pass
+
+        def pre_check(self):
+            pass
+
+    output = tmp_path / "a-file"
+    output.write_text("", encoding="utf8")
+    monkeypatch.setattr("udemy_downloader.main.Udemy", App)
+    monkeypatch.setattr(sys, "argv", ["udl", EXAMPLE_COURSE_URL, "-o", str(output)])
+
+    with caplog.at_level(logging.INFO, logger=LOGGER_NAME), pytest.raises(SystemExit) as exit_info:
+        main()
+
+    assert exit_info.value.code == 1
+    assert "The output path is a file" in caplog.text
