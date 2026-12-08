@@ -1,4 +1,4 @@
-# Desktop App Plan (GUI for non-technical users)
+# YouDemi Offline: Desktop App Plan (GUI for non-technical users)
 
 A plan for a desktop app that lets someone who has never opened a terminal save a course they are enrolled in.
 It uses the same phase and track format as [`FIX_PLAN.md`](FIX_PLAN.md): finish one phase before the next, and
@@ -16,7 +16,7 @@ When every box in a track is ticked, set its status in the table below to ✅ Do
 
 | Phase | Track | Area | Files | Status |
 | ----- | ----- | ---- | ----- | ------ |
-| 0 | — | Decisions to sign off | this document | ⬜ Not started |
+| 0 | — | Decisions to sign off | this document | ✅ Done |
 | 1 | A | Make the core embeddable | `udemy_downloader/*.py` | ⬜ Not started |
 | 1 | B | Design: wireframes, copy and error catalogue | `docs/gui/` | ⬜ Not started |
 | 1 | C | Packaging spike | `packaging/`, `.github/workflows/` | ⬜ Not started |
@@ -192,13 +192,30 @@ dated and is hard to make accessible).
 
 ## Phase 0: Decisions to sign off
 
-- [ ] Agree the scope above, including leaving DRM-protected lectures out of the app.
-- [ ] Confirm the app is Windows-only (Windows 10 and 11, 64-bit) for now.
-- [ ] Choose the app's own name and icon (no Udemy branding).
-- [ ] Confirm the technology (pywebview + React/Vite/Tailwind + PyInstaller).
-- [ ] Decide whether to pay for a Windows code-signing certificate (see Phase 4) or ship unsigned builds at first.
-- [ ] Decide on licensing of the bundled tools: use an LGPL build of ffmpeg, include aria2c (GPL) and yt-dlp
-      (Unlicense), and list them with their licences in an "About" screen.
+Signed off on 2026-12-08.
+
+- [x] Scope agreed: DRM-protected lectures stay in the command-line tool only; the app skips them and shows
+      them as "Protected, can't be saved".
+- [x] Windows-only (Windows 10 and 11, 64-bit) for now.
+- [x] App name: **YouDemi Offline**. Icon still to be designed (in Track 1B), with no Udemy logo or colours.
+- [x] Technology: pywebview showing a React, Vite and Tailwind v4 page, packaged with PyInstaller.
+- [x] Code signing: ship **unsigned** builds at first. The README and help page show, with screenshots, how to
+      get past the Windows SmartScreen warning ("More info", then "Run anyway"). Revisit buying a certificate
+      once the app has users.
+- [x] Bundled tools: an **LGPL** build of ffmpeg, aria2c (GPL-2.0) and yt-dlp (Unlicense), each listed in an
+      **About** screen with its version, licence, a link to its source, and the licence text shipped inside the
+      app.
+
+### Decisions log
+
+| Decision | Choice | Notes |
+| -------- | ------ | ----- |
+| DRM-protected lectures | Command line only | Not exposed anywhere in the app. |
+| Platforms | Windows 10 and 11, 64-bit | Others under "Later: other platforms". |
+| Name | YouDemi Offline | See the trademark row in Risks. |
+| Technology | pywebview + React/Vite/Tailwind v4 + PyInstaller | |
+| Code signing | Unsigned at first | SmartScreen warning documented with screenshots. |
+| ffmpeg build | LGPL | GPL-only parts (e.g. libx264, libx265) aren't in LGPL builds, see Risks. |
 
 ## Phase 1: Foundations (all tracks in parallel)
 
@@ -269,7 +286,9 @@ Needs Phase 1A's interfaces agreed (they can be stubbed while 1A is finished).
 - [ ] Remember browser choice, last folder, quality, caption language and "what to save", in the user's
       config folder (not next to the app).
 - [ ] Logs, the course cache and temp files also move to the user's app-data folder when run from the app.
-- [ ] Settings screen: theme, default folder, default quality, "Reset to defaults", "About" with licences.
+- [ ] Settings screen: theme, default folder, default quality, "Reset to defaults".
+- [ ] About screen: app name and version, and for ffmpeg (LGPL), aria2c (GPL-2.0) and yt-dlp (Unlicense) their
+      version, licence, a link to the source and the full licence text shipped with the app.
 
 ## Phase 3: Wire up and polish
 
@@ -327,7 +346,8 @@ Phase 5:  [Usability test + release]
 | Udemy changes its API or Cloudflare rules | The app stops working for everyone at once | The update notice from Phase 4, and clear "Udemy is blocking requests" errors. |
 | No code signing | Users are scared off by security warnings | Budget for certificates, or document the warning with screenshots. |
 | Bundled tool licences | Legal problems with redistribution | LGPL ffmpeg build, licence list in About, source links. |
-| Trademark | Takedown if it looks official | Own name and icon, no Udemy logo or colours. |
+| Trademark | "YouDemi" sounds close to "Udemy", so a takedown or rename request is possible | Own icon, no Udemy logo or colours, and a line in About and the README saying the app isn't made by or connected with Udemy. Be ready to rename. |
+| LGPL ffmpeg has no libx265 | The "smaller files with H.265" option can't use the usual encoder | Hide the option unless the bundled ffmpeg reports an H.265 encoder (e.g. hardware encoders), or leave H.265 to the command line. Decide in Track 1C. |
 | Users on macOS or Linux ask for the app | Requests the project can't serve yet | Point them to the command line in the README, and keep "Later: other platforms" below as the path. |
 | Windows-only test coverage | Problems on other Windows setups go unnoticed | Windows build and smoke test in CI from Phase 1C onwards; test on both Windows 10 and 11. |
 
