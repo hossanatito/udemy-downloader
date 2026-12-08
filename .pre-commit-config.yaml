@@ -3,10 +3,13 @@
 
 exclude: "_pb2.pyi?$"
 repos:
-  - repo: https://github.com/pycqa/isort
-    rev: 5.11.5
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
     hooks:
-      - id: isort
+      # sorts imports at commit time (replaces isort); the full rule set is enforced by CI
+      - id: ruff-check
+        args: [--select, I, --fix]
+      - id: ruff-format
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.4.0
     hooks:

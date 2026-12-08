@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "udemy-downloader"
-version = "1.2.0"
+version = "1.3.0"
 description = "A tool for downloading courses from Udemy with Widevine DRM support"
 authors = ["Puyodead1 <puyodead@proton.me>"]
 license = "MIT"
@@ -23,7 +23,8 @@ curl-cffi = "^0.17.0"
 
 
 [tool.poetry.group.dev.dependencies]
-isort = "^9.0.2"
+pytest = "^9.2.0"
+ruff = "^0.17.6"
 pre-commit = "^4.7.0"
 
 [build-system]
@@ -33,6 +34,25 @@ build-backend = "poetry.core.masonry.api"
 [tool.poetry.scripts]
 udl = "udemy_downloader.main:main"
 
-[tool.isort]
-line_length = 118
-extend_skip_glob = ["*_pb2.py", "*.pyi"]
+[tool.ruff]
+line-length = 118
+target-version = "py311"
+extend-exclude = ["*_pb2.py", "*.pyi"]
+
+[tool.ruff.lint]
+# Explicit rule set so updates to ruff's defaults don't break CI unexpectedly.
+# E4/E7/E9/F are pycodestyle + pyflakes checks; I replaces isort.
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ruff.lint.isort]
+# the tests import their shared fakes from tests/helpers.py, which is not a package
+known-local-folder = ["helpers"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# lets the tests import the package without installing it (pip install -r requirements.txt)
+pythonpath = ["."]
+markers = [
+    # runs the real aria2c / ffmpeg when they are installed, instead of a fake
+    "real_tools: runs an external tool that has to be installed",
+]

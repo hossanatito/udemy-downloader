@@ -1,0 +1,14 @@
+{
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "_class": "course",
+      "id": 900001,
+      "title": "Example Course",
+      "published_title": "example-course",
+      "url": "/course/example-course/"
+    }
+  ]
+}

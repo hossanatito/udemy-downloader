@@ -1,0 +1,30 @@
+# Secrets and keys: never copy these into an image layer
+cookies.txt
+keyfile.json
+.env
+.env.*
+**/*.wvd
+
+# Device files, downloads and run output
+devices/
+downloads/
+output/
+out_dir/
+working_dir/
+logs/
+saved/
+temp/
+*.mp4
+*.aria2
+
+# Version control and local tooling
+.git/
+.idea/
+.vscode/
+.venv/
+venv/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/

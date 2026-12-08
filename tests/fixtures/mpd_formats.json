@@ -1,0 +1,49 @@
+{
+  "formats": [
+    {
+      "format_id": "video_1080",
+      "ext": "mp4",
+      "vcodec": "avc1.640028",
+      "acodec": "none",
+      "height": 1080,
+      "width": 1920,
+      "tbr": 3500.0
+    },
+    {
+      "format_id": "video_1080_low",
+      "ext": "mp4",
+      "vcodec": "avc1.640028",
+      "acodec": "none",
+      "height": 1080,
+      "width": 1920,
+      "tbr": 2800.0
+    },
+    {
+      "format_id": "video_720",
+      "ext": "mp4",
+      "vcodec": "avc1.64001f",
+      "acodec": "none",
+      "height": 720,
+      "width": 1280,
+      "tbr": 1500.0
+    },
+    {
+      "format_id": "video_480",
+      "ext": "mp4",
+      "vcodec": "avc1.42c01f",
+      "acodec": "none",
+      "height": 480,
+      "width": 854,
+      "tbr": 800.0
+    },
+    {
+      "format_id": "audio_128",
+      "ext": "m4a",
+      "vcodec": "none",
+      "acodec": "mp4a.40.2",
+      "height": null,
+      "width": null,
+      "tbr": 128.0
+    }
+  ]
+}

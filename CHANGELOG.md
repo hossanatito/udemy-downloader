@@ -1,0 +1,97 @@
+# Changelog
+
+All notable changes to this project are documented here. The format is based on
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## 1.3.0 - 2026-12-08
+
+A pass over the whole program: it no longer stops on a lecture it can't make sense of, an interrupted download
+can't pass for a finished one any more, and it has a test suite and continuous integration.
+
+### Added
+
+-   `--base-dir` keeps everything the program stores in one folder: the downloads, the course cache, the log
+    files, device files, `keyfile.json` and `cookies.txt`. Without it they lie next to where the program is run
+    from, as before.
+-   The Docker image builds on ARM64 machines.
+-   A test suite that runs without a Udemy account or network access, and a GitHub Actions workflow that runs it
+    with the linter on Python 3.11 to 3.13.
+
+### Changed
+
+-   Caption files are saved next to the video as `<video name>.<language>.srt` (for example
+    `001 Welcome.en.srt`) instead of `001 Welcome_en.srt`, so media players load them by themselves.
+-   Articles are written once, from the template, under the article's own title. The main loop used to save the
+    raw HTML first and `--download-assets` then wrote over it with a copy whose title had lost its first four
+    characters.
+-   The files in `saved/` no longer contain `media_license_token` values or the bearer token. Files written by
+    earlier versions still load.
+-   Log file names use a 24-hour clock: a run at 2 AM and one at 2 PM no longer get the same name.
+-   The Docker container runs as an unprivileged user (uid and gid 1000) instead of root, and a `.dockerignore`
+    keeps keys, cookies and downloads out of the image. See the upgrade notes.
+
+### Fixed
+
+Lectures and courses that used to end the run:
+
+-   A lecture whose entry is missing a field: the type of its asset, the label or type of a source, the language
+    of a caption, the type or title of a supplementary asset, the name of a file, the asset itself.
+-   A quiz without questions, a chapter without an index or a title, and a curriculum that starts without a
+    chapter or contains an item of a kind the program doesn't handle.
+-   `--info` on a course without lectures, and a lecture without any source to download.
+
+What a run left behind or got wrong:
+
+-   **Interrupted downloads looked finished.** aria2c wrote straight to the final name, so a run that was cut off
+    left a partial `.mp4` that the next run skipped. Downloads now go to a `.part` file and only get their final
+    name once they are complete; the next run continues where the last one stopped.
+-   The output of aria2c, ffmpeg and yt-dlp never reached the log file. It is logged now, and when one of them
+    fails, the last lines of its output are logged as an error.
+-   One lecture that raises an unexpected error is reported with its traceback and the run goes on.
+-   Assets that are already downloaded are skipped, like lectures.
+-   An HLS lecture in a folder whose name contains `.mp4` was saved under a wrong name.
+-   A file name from Udemy that contains `/` or `..` could be written outside the chapter folder.
+-   Text files (article pages, `.url` shortcuts, `external-links.txt`) are written as UTF-8 on every system.
+-   A lecture without HTML content, or an article without content, is reported instead of being passed over
+    silently.
+-   A DRM lecture with several streams of the same quality takes the largest one, not the last one yt-dlp lists.
+
+State and files:
+
+-   The temporary tracks of a DRM lecture are deleted after every failure, not only after a success, and the
+    program no longer changes its working directory to find them.
+-   HLS playlists are written to a folder for the current run, which is deleted afterwards. With `--save-to-file`
+    they are kept for the next `--load-from-file`.
+-   `keyfile.json` is written through a temporary file, so that a killed run can't leave it half written.
+-   A chapter that Udemy lists twice is downloaded once.
+-   Role plays work on business portals: the session cookie is set for the course's portal, not always for
+    `www.udemy.com`.
+-   A local DASH manifest (`file://` address) is removed after use on Windows too.
+
+Messages:
+
+-   A `keyfile.json` that is a folder (as Docker creates when the file is missing), that isn't valid JSON or that
+    holds no object stops the program with a message instead of a traceback.
+-   The same when the course information can't be loaded, with a hint about the URL and the enrolment.
+-   Timeouts, connection errors and the HTTP statuses 429, 502 and 503 are retried with growing waits, and a
+    `Retry-After` header is honoured, instead of ending the run at the first failure.
+-   `--info` shows width and height the right way round for lectures without DRM.
+
+### For developers
+
+-   The 2,000-line `Udemy` class is split into `api.py` (requests), `parser.py` (curriculum), `downloader.py`
+    (videos, captions, DRM), `writers.py` (HTML pages) and `config.py` (options and folders). `UdemyAuth` is gone.
+-   **`Udemy` is now created with one `DownloadConfig`** instead of 27 keyword arguments. Scripts that import the
+    package have to change: `Udemy(DownloadConfig(course_url=..., bearer_token=..., ...))`.
+-   The folders the program uses are derived from one base directory (`AppPaths`).
+-   isort is replaced by ruff, which also formats; the rule set is pinned in `pyproject.toml`.
+
+### Upgrade notes
+
+-   **Docker on Linux:** the container runs as uid 1000. Create the output folder first (`mkdir -p output`) and
+    make sure that user can write to it; a folder Docker creates as root is refused. `keyfile.json` has to exist
+    before `docker compose up`, otherwise Docker creates a folder of that name.
+-   Captions downloaded by earlier versions keep their old names and stay where they are; the next run downloads
+    them again under the new name.
+-   Without `--base-dir` nothing moves: `downloads/`, `saved/`, `logs/`, `devices/`, `keyfile.json` and
+    `cookies.txt` stay where they were.

@@ -4,12 +4,16 @@ import os
 import re
 import struct
 import subprocess
+from pathlib import Path
 from typing import IO
 
 import demoji
 from pywidevine.pssh import PSSH
 
-logger = logging.getLogger(__name__)
+from udemy_downloader.constants import LOGGER_NAME
+
+# a child of the application logger, so subprocess output reaches its console and file handlers
+logger = logging.getLogger(f"{LOGGER_NAME}.utils")
 
 WIDEVINE_SYSTEM_ID = bytes.fromhex("edef8ba979d64acea3c827dcd51d21ed")
 
@@ -236,18 +240,41 @@ def deEmojify(inputStr: str):
 
 
 # from https://stackoverflow.com/a/21978778/9785713
-def log_subprocess_output(prefix: str, pipe: IO[bytes]):
-    if pipe:
-        for line in iter(pipe.readline, b""):
-            logger.debug("[%s]: %r", prefix, line.decode("utf8").strip())
-        pipe.flush()
+def log_subprocess_output(prefix: str, pipe: IO[bytes]) -> list[str]:
+    """Write a subprocess's output to the debug log and return the lines"""
+    lines = []
+    for line in iter(pipe.readline, b""):
+        text = line.decode("utf8", "replace").strip()
+        lines.append(text)
+        logger.debug("[%s]: %r", prefix, text)
+    return lines
+
+
+def run_logged(args, prefix: str) -> int:
+    """
+    Run a command, capture its output for the debug log and return its exit code.
+
+    stdout and stderr share one pipe, which is read to the end before the process is waited for, so a full pipe
+    can't deadlock it. Without capturing, nothing a tool printed ever reached the log file.
+    """
+    process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    lines = log_subprocess_output(prefix, process.stdout)
+    ret_code = process.wait()
+    if ret_code != 0:
+        # the reason for a failure shouldn't only be visible with --log-level DEBUG
+        logger.error("[%s] exited with code %d, last lines of output:\n%s", prefix, ret_code, "\n".join(lines[-15:]))
+    return ret_code
+
+
+def is_downloaded(path) -> bool:
+    """False if the file is missing or aria2 left its control file next to an unfinished download"""
+    path = Path(path)
+    return path.is_file() and not path.with_name(path.name + ".aria2").exists()
 
 
 def check_for_aria():
     try:
-        subprocess.Popen(
-            ["aria2c", "-v"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-        ).wait()
+        subprocess.Popen(["aria2c", "-v"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
         return True
     except FileNotFoundError:
         return False
@@ -268,17 +295,11 @@ def check_for_ffmpeg():
             text=True,
         )
         # Parse the first line of the output to extract the version
-        first_line = (
-            result.stdout.splitlines()[0]
-            if result.stdout
-            else result.stderr.splitlines()[0]
-        )
+        first_line = result.stdout.splitlines()[0] if result.stdout else result.stderr.splitlines()[0]
         if "ffmpeg version" in first_line:
             return True, first_line
         else:
-            logger.warning(
-                "FFmpeg is installed but version information could not be extracted."
-            )
+            logger.warning("FFmpeg is installed but version information could not be extracted.")
             return True, None
     except FileNotFoundError:
         return False, None
@@ -293,13 +314,17 @@ def download_aria(url, file_dir, filename):
     """
     @author Puyodead1
     """
+    file_dir = Path(file_dir)
+    # downloaded under a .part name and only given its final name once complete, so an interrupted download can
+    # never pass for a finished file
+    part_path = file_dir / (filename + ".part")
     args = [
         "aria2c",
         url,
         "-o",
-        filename,
+        part_path.name,
         "-d",
-        file_dir,
+        str(file_dir),
         "-j16",
         "-s20",
         "-x16",
@@ -309,12 +334,12 @@ def download_aria(url, file_dir, filename):
         "--disable-ipv6",
         "--follow-torrent=false",
     ]
-    process = subprocess.Popen(args)
-    log_subprocess_output("ARIA2-STDOUT", process.stdout)
-    log_subprocess_output("ARIA2-STDERR", process.stderr)
-    ret_code = process.wait()
+    ret_code = run_logged(args, "ARIA2")
     if ret_code != 0:
         raise Exception("Return code from the downloader was non-0 (error)")
+    part_path.replace(file_dir / filename)
+    # left behind by versions that downloaded straight to the final name
+    (file_dir / (filename + ".aria2")).unlink(missing_ok=True)
     return ret_code
 
 

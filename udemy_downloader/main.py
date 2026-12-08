@@ -3,6 +3,7 @@ import re
 import sys
 from pathlib import Path
 
+from udemy_downloader.config import DownloadConfig
 from udemy_downloader.constants import NVENC_PRESETS, X265_PRESETS
 from udemy_downloader.Udemy import Udemy
 from udemy_downloader.utils import parse_chapter_filter
@@ -193,6 +194,12 @@ def main():
         help="Set the path to the output directory",
     )
     parser.add_argument(
+        "--base-dir",
+        dest="base_dir",
+        type=str,
+        help="Base directory for downloads, saved cache, logs, temp files, devices, keyfile.json and cookies.txt (default: current directory)",
+    )
+    parser.add_argument(
         "--continue-lecture-numbers",
         "-n",
         dest="use_continuous_lecture_numbers",
@@ -224,12 +231,13 @@ def main():
     args.log_level_str = args.log_level
     del args.log_level
 
-    udemy = Udemy(**vars(args))
+    config = DownloadConfig(**vars(args))
+    udemy = Udemy(config)
 
     udemy.pre_check()
 
-    if udemy.out:
-        out_path = Path(udemy.out)
+    if config.out:
+        out_path = Path(config.out)
         if out_path.is_file():
             udemy.logger.error("The output path is a file")
             sys.exit(1)
@@ -248,14 +256,14 @@ def main():
     udemy.get_course_info()
     udemy.get_course_content()
 
-    if udemy.save_to_file:
+    if config.save_to_file:
         udemy.logger.info("> 'save_to_file' was specified, caching data")
         udemy.save_content_file()
 
-    if udemy.load_from_file:
+    if config.load_from_file:
         udemy.logger.info("> 'load_from_file' was specified, loading data from cache")
         udemy.load_parsed_file()
-        if udemy.info:
+        if config.info:
             udemy.print_course_info()
         else:
             udemy.process_parsed_content()
