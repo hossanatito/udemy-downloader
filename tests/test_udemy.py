@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from udemy_downloader.constants import COURSE_SEARCH, CURRICULUM_ITEMS_URL
+from udemy_downloader.constants import COURSE_SEARCH, CURRICULUM_ITEMS_URL, ME_URL
 from udemy_downloader.errors import (
     BlockedByUdemy,
     Cancelled,
@@ -51,8 +51,8 @@ BASE_ENTRIES = ["devices", "logs", "saved"]
     ],
 )
 def test_missing_or_old_tools_stop_the_run(make_app, monkeypatch, logs, aria2c, ffmpeg, stopped_by):
-    monkeypatch.setattr("udemy_downloader.Udemy.check_for_aria", lambda: aria2c)
-    monkeypatch.setattr("udemy_downloader.Udemy.check_for_ffmpeg", lambda: ffmpeg)
+    monkeypatch.setattr("udemy_downloader.Udemy.check_for_aria", lambda *_: aria2c)
+    monkeypatch.setattr("udemy_downloader.Udemy.check_for_ffmpeg", lambda *_: ffmpeg)
     app = make_app()
 
     with pytest.raises(SetupError) as error:
@@ -70,8 +70,8 @@ def test_missing_or_old_tools_stop_the_run(make_app, monkeypatch, logs, aria2c, 
     ],
 )
 def test_new_enough_tools_pass(make_app, monkeypatch, logs, version, message):
-    monkeypatch.setattr("udemy_downloader.Udemy.check_for_aria", lambda: True)
-    monkeypatch.setattr("udemy_downloader.Udemy.check_for_ffmpeg", lambda: (True, version))
+    monkeypatch.setattr("udemy_downloader.Udemy.check_for_aria", lambda *_: True)
+    monkeypatch.setattr("udemy_downloader.Udemy.check_for_ffmpeg", lambda *_: (True, version))
     app = make_app()
 
     app.pre_check()
@@ -560,3 +560,70 @@ def test_curriculum_items_without_a_class_are_left_out_of_the_counts(make_app, c
     later.get_course_content()
 
     assert "> Successfully fetched 2 chapters and 5 lectures" in logs.text
+
+
+def test_the_tools_the_app_ships_with_are_checked(make_app, monkeypatch):
+    checked = []
+    monkeypatch.setattr("udemy_downloader.Udemy.check_for_aria", lambda path: checked.append(path) or True)
+    monkeypatch.setattr(
+        "udemy_downloader.Udemy.check_for_ffmpeg", lambda path: checked.append(path) or (True, "ffmpeg version 7.1")
+    )
+    app = make_app(aria2c_path="tools/aria2c.exe", ffmpeg_path="tools/ffmpeg.exe")
+
+    app.pre_check()
+
+    assert checked == ["tools/aria2c.exe", "tools/ffmpeg.exe"]
+
+
+# --- the sign in check ---------------------------------------------------------------------------------------
+
+ME = ME_URL.format(portal_name="www")
+
+
+@pytest.mark.parametrize(
+    ("account", "name"),
+    [
+        (
+            {"_class": "user", "id": 123, "title": "Ada L.", "display_name": "Ada Lovelace", "name": "Ada"},
+            "Ada Lovelace",
+        ),
+        ({"_class": "user", "id": 123, "name": "Ada"}, "Ada"),
+        ({"_class": "user", "id": 123, "title": "Ada L."}, "Ada L."),
+    ],
+)
+def test_the_sign_in_check_gives_the_accounts_name(make_app, account, name):
+    app = make_app(routes={ME: FakeResponse(json_data=account)})
+
+    assert app.check_sign_in() == name
+    assert app.fake_session.requests == [ME]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # what Udemy answers a visitor who isn't signed in
+        FakeResponse(json_data={"_class": "user", "id": 0}),
+        FakeResponse(status_code=401, json_data={"detail": "Authentication credentials were not provided."}),
+        FakeResponse(status_code=403, text="<html>Sign in</html>"),
+    ],
+)
+def test_the_sign_in_check_notices_a_visitor(make_app, answer):
+    app = make_app(routes={ME: answer})
+
+    with pytest.raises(NotSignedIn):
+        app.check_sign_in()
+
+
+def test_the_sign_in_check_asks_a_business_portal(make_app):
+    me = ME_URL.format(portal_name="acme")
+    app = make_app(routes={me: FakeResponse(json_data={"id": 1, "display_name": "Ada"})})
+    app.config.course_url = "https://acme.udemy.com/course/example-course/"
+
+    assert app.check_sign_in() == "Ada"
+
+
+def test_the_sign_in_check_works_before_a_course_is_chosen(make_app):
+    app = make_app(routes={ME: FakeResponse(json_data={"id": 1, "display_name": "Ada"})})
+    app.config.course_url = ""
+
+    assert app.check_sign_in() == "Ada"

@@ -11,6 +11,9 @@ import demoji
 from pywidevine.pssh import PSSH
 
 from udemy_downloader.constants import LOGGER_NAME
+from udemy_downloader.control import CANCELLED_MESSAGE, current_control
+from udemy_downloader.errors import Cancelled
+from udemy_downloader.progress import Aria2Watcher, parse_progress
 
 # a child of the application logger, so subprocess output reaches its console and file handlers
 logger = logging.getLogger(f"{LOGGER_NAME}.utils")
@@ -239,27 +242,51 @@ def deEmojify(inputStr: str):
     return demoji.replace(inputStr, "")
 
 
+_ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
+
+
 # from https://stackoverflow.com/a/21978778/9785713
-def log_subprocess_output(prefix: str, pipe: IO[bytes]) -> list[str]:
-    """Write a subprocess's output to the debug log and return the lines"""
+def log_subprocess_output(prefix: str, pipe: IO[bytes], label: str | None = None) -> list[str]:
+    """
+    Write a subprocess's output to the debug log and return the lines.
+
+    yt-dlp's progress lines are sent as FileProgress events to the current run instead, the log would fill up with
+    them.
+    """
+    control = current_control()
     lines = []
     for line in iter(pipe.readline, b""):
-        text = line.decode("utf8", "replace").strip()
+        text = _ANSI_ESCAPE.sub("", line.decode("utf8", "replace")).strip()
+        progress = parse_progress(text, label or prefix)
+        if progress is not None:
+            control.emit(progress)
+            continue
         lines.append(text)
         logger.debug("[%s]: %r", prefix, text)
     return lines
 
 
-def run_logged(args, prefix: str) -> int:
+def run_logged(args, prefix: str, label: str | None = None, env: dict[str, str] | None = None) -> int:
     """
     Run a command, capture its output for the debug log and return its exit code.
 
     stdout and stderr share one pipe, which is read to the end before the process is waited for, so a full pipe
     can't deadlock it. Without capturing, nothing a tool printed ever reached the log file.
+
+    Waits first while the run is paused, and raises Cancelled if the run was stopped before or while the command ran.
+    label names the file in progress events, env replaces the environment the command runs in.
     """
-    process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    lines = log_subprocess_output(prefix, process.stdout)
-    ret_code = process.wait()
+    control = current_control()
+    control.checkpoint()
+    process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+    control.attach(process)
+    try:
+        lines = log_subprocess_output(prefix, process.stdout, label)
+        ret_code = process.wait()
+    finally:
+        control.detach()
+    if control.cancelled:
+        raise Cancelled(CANCELLED_MESSAGE)
     if ret_code != 0:
         # the reason for a failure shouldn't only be visible with --log-level DEBUG
         logger.error("[%s] exited with code %d, last lines of output:\n%s", prefix, ret_code, "\n".join(lines[-15:]))
@@ -272,9 +299,9 @@ def is_downloaded(path) -> bool:
     return path.is_file() and not path.with_name(path.name + ".aria2").exists()
 
 
-def check_for_aria():
+def check_for_aria(aria2c: str = "aria2c"):
     try:
-        subprocess.Popen(["aria2c", "-v"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
+        subprocess.Popen([aria2c, "-v"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
         return True
     except FileNotFoundError:
         return False
@@ -285,11 +312,11 @@ def check_for_aria():
         return True
 
 
-def check_for_ffmpeg():
+def check_for_ffmpeg(ffmpeg: str = "ffmpeg"):
     try:
         # Run ffmpeg and capture its output
         result = subprocess.run(
-            ["ffmpeg", "-version"],
+            [ffmpeg, "-version"],
             stderr=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
@@ -310,8 +337,10 @@ def check_for_ffmpeg():
         return False, None
 
 
-def download_aria(url, file_dir, filename):
+def download_aria(url, file_dir, filename, *, aria2c: str = "aria2c"):
     """
+    Download url to file_dir/filename with aria2c (found at the path aria2c, or on PATH).
+
     @author Puyodead1
     """
     file_dir = Path(file_dir)
@@ -319,7 +348,7 @@ def download_aria(url, file_dir, filename):
     # never pass for a finished file
     part_path = file_dir / (filename + ".part")
     args = [
-        "aria2c",
+        aria2c,
         url,
         "-o",
         part_path.name,
@@ -331,10 +360,16 @@ def download_aria(url, file_dir, filename):
         "-c",
         "--auto-file-renaming=false",
         "--summary-interval=0",
+        # the readout reaches a pipe only when aria2c exits, so the progress is read from the control file instead,
+        # which is rewritten every second
+        "--show-console-readout=false",
+        "--auto-save-interval=1",
         "--disable-ipv6",
         "--follow-torrent=false",
     ]
-    ret_code = run_logged(args, "ARIA2")
+    control = current_control()
+    with Aria2Watcher(file_dir / (part_path.name + ".aria2"), filename, control.emit):
+        ret_code = run_logged(args, "ARIA2", label=filename)
     if ret_code != 0:
         raise Exception("Return code from the downloader was non-0 (error)")
     part_path.replace(file_dir / filename)

@@ -167,6 +167,23 @@ def test_nvenc_its_own_presets_and_the_browser_for_cookies(monkeypatch, started)
     assert (config.use_nvenc, config.use_h265, config.h265_preset, config.browser) == (True, False, "p7", "edge")
 
 
+@pytest.mark.parametrize("encoder", ["auto", "libx265", "nvenc", "qsv", "amf"])
+def test_the_h265_encoder_can_be_chosen(monkeypatch, started, encoder):
+    config = run_main(monkeypatch, started, EXAMPLE_COURSE_URL, "--h265-encoder", encoder.upper())
+
+    assert config.h265_encoder == encoder
+
+
+def test_the_h265_encoder_is_libx265_unless_chosen(monkeypatch, started):
+    assert run_main(monkeypatch, started, EXAMPLE_COURSE_URL).h265_encoder == "libx265"
+
+
+def test_nvenc_presets_go_with_the_nvenc_encoder(monkeypatch, started):
+    config = run_main(monkeypatch, started, EXAMPLE_COURSE_URL, "--h265-encoder", "nvenc", "--h265-preset", "p6")
+
+    assert config.h265_preset == "p6"
+
+
 # --- what is refused -------------------------------------------------------------------------------------------------
 
 
@@ -204,6 +221,9 @@ def test_an_unknown_browser_is_rejected(monkeypatch, capsys):
         (("--use-nvenc", "--h265-preset", "slowish"), "isn't a valid preset for NVENC"),
         (("--h265-preset", "turbo"), "isn't a valid preset"),
         (("--h265-preset", "p9", "--use-nvenc"), "isn't a valid preset for NVENC"),
+        (("--h265-encoder", "auto", "--h265-preset", "p4"), "is an NVENC preset"),
+        (("--h265-encoder", "qsv", "--use-nvenc"), "can't be used with --h265-encoder qsv"),
+        (("--h265-encoder", "vaapi"), "invalid choice: 'vaapi'"),
     ],
 )
 def test_a_preset_the_encoder_does_not_have_is_rejected(monkeypatch, capsys, arguments, message):

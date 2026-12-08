@@ -205,14 +205,15 @@ def make_app(tmp_path, monkeypatch, app_logger, load_json_fixture):
         Path(output_path).write_bytes(b"a DRM lecture, decrypted and merged")
         return True
 
-    def _make(routes=None, confirm=None, **config_overrides) -> Udemy:
+    def _make(routes=None, confirm=None, on_event=None, control=None, **config_overrides) -> Udemy:
         config = DownloadConfig(
             course_url=EXAMPLE_COURSE_URL,
             base_dir=tmp_path / "base",
             out=tmp_path / "out",
             **config_overrides,
         )
-        app = Udemy(config, confirm=confirm) if confirm is not None else Udemy(config)
+        extras = {"confirm": confirm, "on_event": on_event, "control": control}
+        app = Udemy(config, **{name: value for name, value in extras.items() if value is not None})
         created.append(app)
         all_routes = default_routes(load_json_fixture)
         all_routes.update(routes or {})
@@ -235,7 +236,7 @@ def fake_aria2(monkeypatch):
     else with the url as its content); returns the (url, folder, filename) calls."""
     calls = []
 
-    def fake(url, file_dir, filename):
+    def fake(url, file_dir, filename, **kwargs):
         calls.append((url, Path(file_dir), filename))
         content = SAMPLE_VTT.encode("utf8") if filename.endswith(".vtt") else b"downloaded from " + url.encode("utf8")
         Path(file_dir, filename).write_bytes(content)

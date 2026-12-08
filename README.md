@@ -141,8 +141,9 @@ usage: __main__.py [-h] [-b BEARER_TOKEN | --browser {chrome,firefox,opera,edge,
                    [--download-captions] [--download-quizzes] [--keep-vtt] [--skip-hls] [--info] [-y]
                    [--id-as-course-name] [-sc] [--save-to-file] [--load-from-file]
                    [--log-level {DEBUG,INFO,WARNING,ERROR,CRITICAL}] [--use-h265] [--h265-crf H265_CRF]
-                   [--h265-preset H265_PRESET] [--use-nvenc] [--out OUT] [--base-dir BASE_DIR]
-                   [--continue-lecture-numbers] [--chapter CHAPTER_FILTER_RAW] [--device DEVICE]
+                   [--h265-preset H265_PRESET] [--use-nvenc] [--h265-encoder {auto,libx265,nvenc,qsv,amf}]
+                   [--out OUT] [--base-dir BASE_DIR] [--continue-lecture-numbers] [--chapter CHAPTER_FILTER_RAW]
+                   [--device DEVICE]
                    course_url
 
 Udemy Downloader
@@ -193,6 +194,10 @@ options:
                         preset, and p1-p7 can also be used. Default is medium
   --use-nvenc           Encode H.265 with NVIDIA hardware encoding (implies --use-h265). Only works if you have a
                         supported NVIDIA GPU and ffmpeg with nvenc support
+  --h265-encoder {auto,libx265,nvenc,qsv,amf}
+                        The H.265 encoder (implies --use-h265 unless libx265): libx265 (default, the processor),
+                        nvenc (NVIDIA), qsv (Intel), amf (AMD), or auto to use the first graphics card encoder that
+                        works on this PC and libx265 otherwise
   --out, -o OUT         Set the path to the output directory
   --base-dir BASE_DIR   Base directory for downloads, saved cache, logs, temp files, devices, keyfile.json and
                         cookies.txt (default: current directory)
@@ -256,6 +261,8 @@ options:
     -   `python -m udemy_downloader <Course URL> --use-h265 --h265-preset faster`
 -   Encode in H.265 using NVIDIA hardware transcoding:
     -   `python -m udemy_downloader <Course URL> --use-h265 --use-nvenc`
+-   Encode in H.265 with the first graphics card encoder that works (NVIDIA, Intel or AMD), or libx265 if none does:
+    -   `python -m udemy_downloader <Course URL> --h265-encoder auto`
 -   Use continuous numbering (don't restart at 1 in every chapter):
     -   `python -m udemy_downloader <Course URL> --continue-lecture-numbers`
     -   `python -m udemy_downloader <Course URL> -n`

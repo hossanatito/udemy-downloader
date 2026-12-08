@@ -1,5 +1,6 @@
 import logging
 import os
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -9,9 +10,55 @@ from pathvalidate import sanitize_filename
 
 from udemy_downloader.api import UdemyAPI
 from udemy_downloader.config import DownloadConfig
-from udemy_downloader.constants import FFMPEG_COMMENT, LICENSE_URL, LOGGER_NAME, NVENC_PRESETS
+from udemy_downloader.constants import (
+    AMF_QUALITY,
+    FFMPEG_COMMENT,
+    GPU_H265_ENCODERS,
+    LICENSE_URL,
+    LOGGER_NAME,
+    NVENC_PRESETS,
+    QSV_PRESETS,
+)
+from udemy_downloader.errors import Cancelled
+from udemy_downloader.progress import YTDLP_PROGRESS_ARGS
 from udemy_downloader.utils import download_aria, extract_pssh, fix_empty_saiz, is_downloaded, run_logged
 from udemy_downloader.vtt_to_srt import convert
+
+
+def gpu_encoder_works(ffmpeg: str, encoder: str) -> bool:
+    """Encode one tiny frame to see if this PC's graphics card and driver can use the encoder."""
+    command = [
+        ffmpeg,
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=256x256:d=0.1",
+        "-frames:v",
+        "1",
+        "-c:v",
+        encoder,
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
+def pick_h265_encoder(ffmpeg: str, logger: logging.Logger) -> str:
+    """The first graphics card H.265 encoder that works (NVIDIA, Intel, AMD), or libx265 if none does."""
+    for name, encoder in GPU_H265_ENCODERS.items():
+        if gpu_encoder_works(ffmpeg, encoder):
+            logger.info("      > Encoding H.265 with the graphics card (%s)", encoder)
+            return name
+    logger.info("      > No graphics card encoder for H.265 works here, encoding with libx265")
+    return "libx265"
 
 
 class MediaDownloader:
@@ -33,34 +80,67 @@ class MediaDownloader:
         self.device = device
         self.cdm = cdm
         self.logger = logger or logging.getLogger(LOGGER_NAME)
-        # nvenc only encodes h265 here, so asking for it implies h265
-        self.use_h265 = config.use_h265 or config.use_nvenc
+        # choosing an encoder (nvenc only encodes h265 here) implies h265
+        self.use_h265 = config.use_h265 or config.use_nvenc or config.h265_encoder != "libx265"
+        self._h265_encoder: str | None = None
+
+    @property
+    def h265_encoder(self) -> str:
+        """libx265, nvenc, qsv or amf. With auto, found by a test encode the first time it's needed."""
+        if self._h265_encoder is None:
+            choice = "nvenc" if self.config.use_nvenc else self.config.h265_encoder
+            if choice == "auto":
+                choice = pick_h265_encoder(self.config.ffmpeg_path, self.logger)
+            self._h265_encoder = choice
+        return self._h265_encoder
+
+    def ytdlp_command(self) -> list[str]:
+        """Start of a yt-dlp command that downloads with aria2c and prints its progress one line at a time."""
+        command = [self.config.ytdlp_path, *YTDLP_PROGRESS_ARGS]
+        if self.config.ffmpeg_path != "ffmpeg":
+            command += ["--ffmpeg-location", self.config.ffmpeg_path]
+        return command
+
+    def ytdlp_env(self) -> dict[str, str] | None:
+        """yt-dlp only looks for aria2c on PATH, so a bundled aria2c's folder goes first on it (for DRM tracks)."""
+        if self.config.aria2c_path == "aria2c":
+            return None
+        env = dict(os.environ)
+        env["PATH"] = os.pathsep.join([str(Path(self.config.aria2c_path).parent), env.get("PATH", "")])
+        return env
 
     def ffmpeg_prefix(self) -> list[str]:
         """Start of an ffmpeg command: lower priority off Windows, and GPU decoding with NVENC."""
         command = [] if os.name == "nt" else ["nice", "-n", "7"]
-        command += ["ffmpeg"]
+        command += [self.config.ffmpeg_path]
         if self.use_h265 and self.config.use_nvenc:
             command += ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
         return command
 
     def h265_args(self) -> list[str]:
-        """ffmpeg video encoder arguments for H.265 with libx265 or hevc_nvenc."""
-        if self.config.use_nvenc:
+        """ffmpeg video encoder arguments for H.265 with libx265 or a graphics card encoder."""
+        crf = str(self.config.h265_crf)
+        preset = self.config.h265_preset
+        if self.h265_encoder == "nvenc":
             encoder = [
                 "-c:v",
                 "hevc_nvenc",
                 "-rc",
                 "vbr",
                 "-cq",
-                str(self.config.h265_crf),
+                crf,
                 "-b:v",
                 "0",
                 "-preset",
-                NVENC_PRESETS[self.config.h265_preset],
+                NVENC_PRESETS[preset],
             ]
+        elif self.h265_encoder == "qsv":
+            encoder = ["-c:v", "hevc_qsv", "-global_quality", crf, "-preset", QSV_PRESETS.get(preset, "medium")]
+        elif self.h265_encoder == "amf":
+            quality = AMF_QUALITY.get(preset, "balanced")
+            encoder = ["-c:v", "hevc_amf", "-rc", "cqp", "-qp_i", crf, "-qp_p", crf, "-quality", quality]
         else:
-            encoder = ["-c:v", "libx265", "-crf", str(self.config.h265_crf), "-preset", self.config.h265_preset]
+            encoder = ["-c:v", "libx265", "-crf", crf, "-preset", preset]
         # hvc1 lets Apple players (QuickTime, Safari) play the file
         return [*encoder, "-tag:v", "hvc1"]
 
@@ -82,7 +162,11 @@ class MediaDownloader:
         ]
         self.logger.info("      > Encoding to H.265, this might take a minute...")
         self.logger.debug(" ".join(command))
-        ret_code = run_logged(command, "FFMPEG")
+        try:
+            ret_code = run_logged(command, "FFMPEG")
+        except Cancelled:
+            tmp_path.unlink(missing_ok=True)
+            raise
         if ret_code != 0:
             self.logger.error(f"      > Encoding returned non-zero return code {ret_code}, keeping the original")
             tmp_path.unlink(missing_ok=True)
@@ -147,7 +231,7 @@ class MediaDownloader:
         try:
             self.logger.info("> Downloading Lecture Tracks...")
             args = [
-                "yt-dlp",
+                *self.ytdlp_command(),
                 "--enable-file-urls",
                 "--force-generic-extractor",
                 "--allow-unplayable-formats",
@@ -168,7 +252,7 @@ class MediaDownloader:
                 format_id,
                 f"{url}",
             ]
-            ret_code = run_logged(args, "YTDLP")
+            ret_code = run_logged(args, "YTDLP", label=output_path.name, env=self.ytdlp_env())
             self.logger.info("> Lecture Tracks Downloaded")
 
             if ret_code != 0:
@@ -246,6 +330,8 @@ class MediaDownloader:
             self.logger.debug("> Cleaning up temporary files...")
             succeeded = True
             return True
+        except Cancelled:
+            raise
         except Exception:
             self.logger.exception("    > Unexpected error while downloading the DRM lecture")
             return False
@@ -322,21 +408,20 @@ class MediaDownloader:
             url = source.get("download_url")
             if source.get("type") == "hls":
                 output_template = str(lecture_path.with_suffix("")).replace("%", "%%") + ".%(ext)s"
+                # yt-dlp's own downloader fetches the fragments: through aria2c, the progress would only be known
+                # once the lecture is complete
                 cmd = [
-                    "yt-dlp",
+                    *self.ytdlp_command(),
                     "--enable-file-urls",
                     "--force-generic-extractor",
                     "--concurrent-fragments",
                     f"{self.config.concurrent_downloads}",
-                    "--downloader",
-                    "aria2c",
-                    "--downloader-args",
-                    'aria2c:"--disable-ipv6"',
+                    "--force-ipv4",
                     "-o",
                     output_template,
                     f"{url}",
                 ]
-                ret_code = run_logged(cmd, "YTDLP")
+                ret_code = run_logged(cmd, "YTDLP", label=lecture_path.name)
                 if ret_code == 0:
                     self.logger.info("      > HLS Download success")
                     if self.use_h265:
@@ -345,11 +430,13 @@ class MediaDownloader:
                 self.logger.error(f"      > HLS download failed with return code {ret_code}")
                 return False
 
-            ret_code = download_aria(url, chapter_dir, lecture_path.name)
+            ret_code = download_aria(url, chapter_dir, lecture_path.name, aria2c=self.config.aria2c_path)
             self.logger.debug(f"      > Download return code: {ret_code}")
             if self.use_h265:
                 self.encode_h265(lecture_path)
             return True
+        except Cancelled:
+            raise
         except Exception:
             self.logger.exception(">        Error downloading lecture")
             return False
@@ -369,8 +456,12 @@ class MediaDownloader:
 
         self.logger.info("    >  Downloading caption: '%s'", filepath.name)
         try:
-            ret_code = download_aria(caption.get("download_url"), lecture_dir, filepath.name)
+            ret_code = download_aria(
+                caption.get("download_url"), lecture_dir, filepath.name, aria2c=self.config.aria2c_path
+            )
             self.logger.debug(f"      > Download return code: {ret_code}")
+        except Cancelled:
+            raise
         except Exception as e:
             if tries >= 3:
                 self.logger.error(f"    > Error downloading caption: {e}. Exceeded retries, skipping.")

@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from udemy_downloader.config import DownloadConfig
-from udemy_downloader.constants import LOGGER_NAME, NVENC_PRESETS, X265_PRESETS
+from udemy_downloader.constants import H265_ENCODERS, LOGGER_NAME, NVENC_PRESETS, X265_PRESETS
 from udemy_downloader.errors import Cancelled, DownloaderError, SetupError
 from udemy_downloader.Udemy import Udemy
 from udemy_downloader.utils import parse_chapter_filter
@@ -189,6 +189,14 @@ def main():
         help="Encode H.265 with NVIDIA hardware encoding (implies --use-h265). Only works if you have a supported NVIDIA GPU and ffmpeg with nvenc support",
     )
     parser.add_argument(
+        "--h265-encoder",
+        dest="h265_encoder",
+        type=str.lower,
+        choices=H265_ENCODERS,
+        default="libx265",
+        help="The H.265 encoder (implies --use-h265 unless libx265): libx265 (default, the processor), nvenc (NVIDIA), qsv (Intel), amf (AMD), or auto to use the first graphics card encoder that works on this PC and libx265 otherwise",
+    )
+    parser.add_argument(
         "--out",
         "-o",
         dest="out",
@@ -218,13 +226,17 @@ def main():
 
     args = parser.parse_args()
 
+    if args.use_nvenc and args.h265_encoder not in ("libx265", "nvenc"):
+        parser.error(f"argument --use-nvenc: can't be used with --h265-encoder {args.h265_encoder}")
+    nvenc = args.use_nvenc or args.h265_encoder == "nvenc"
+
     # the encoders accept different preset names
-    valid_presets = NVENC_PRESETS if args.use_nvenc else X265_PRESETS
+    valid_presets = NVENC_PRESETS if nvenc else X265_PRESETS
     if args.h265_preset not in valid_presets:
         if args.h265_preset in NVENC_PRESETS:
             reason = "is an NVENC preset, use it with --use-nvenc"
         else:
-            reason = "isn't a valid preset" + (" for NVENC" if args.use_nvenc else "")
+            reason = "isn't a valid preset" + (" for NVENC" if nvenc else "")
         parser.error(
             f"argument --h265-preset: '{args.h265_preset}' {reason} (choose from {', '.join(valid_presets)})"
         )

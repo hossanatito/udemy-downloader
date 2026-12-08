@@ -15,6 +15,7 @@ from udemy_downloader.constants import (
     CURRICULUM_ITEMS_URL,
     LECTURE_URL,
     LOGGER_NAME,
+    ME_URL,
     MY_COURSES_URL,
     PRACTICE_COMPONENTS_URL,
     PRACTICE_QUESTIONS_URL,
@@ -202,6 +203,15 @@ class UdemyAPI:
     def get_quiz(self, portal_name: str, quiz_id: str | int) -> list:
         url = QUIZ_URL.format(portal_name=portal_name, quiz_id=quiz_id)
         return self.get_all_pages(url).get("results", [])
+
+    def get_account_name(self, portal_name: str) -> str:
+        """The signed in account's name; raises NotSignedIn if Udemy answers for a visitor who isn't signed in."""
+        data = self.get_json(ME_URL.format(portal_name=portal_name))
+        if not isinstance(data, dict) or not data.get("id"):
+            raise NotSignedIn(
+                "Udemy doesn't recognise this sign in. Sign in again, or check your bearer token or browser cookies."
+            )
+        return data.get("display_name") or data.get("name") or data.get("title") or ""
 
     def get_quiz_with_info(self, portal_name: str, quiz_id: str | int) -> dict | None:
         resp: dict = {"_class": None, "_type": None, "contents": None}

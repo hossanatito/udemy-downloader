@@ -5,6 +5,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## Unreleased
 
+### Added
+
+-   `--h265-encoder` picks the H.265 encoder: `libx265` (the default), `nvenc` (NVIDIA), `qsv` (Intel), `amf`
+    (AMD), or `auto`, which tries the graphics card encoders once with a tiny test encode and uses the first that
+    works, falling back to libx265.
+-   For the planned desktop app: a run reports its progress as events (`udemy_downloader/events.py`: a lecture
+    started or finished and how, each file's percentage, speed and time left, the end of the run), can be stopped
+    or paused from another thread (`udemy_downloader/control.py`), can skip DRM protected lectures as "skipped
+    (protected)" instead of failing them, can check a sign in and return the account's name, and can use copies of
+    ffmpeg, aria2c and yt-dlp that aren't on `PATH`.
+
 ### Changed
 
 -   Errors that stop a run are now raised as typed exceptions (`udemy_downloader/errors.py`) instead of ending the
@@ -12,6 +23,10 @@ All notable changes to this project are documented here. The format is based on
     before; other programs (such as the planned desktop app) can catch them.
 -   The "this course has a lot of lectures" question for `--info` is asked through a `confirm` function that can be
     passed to `Udemy`. The command line still asks in the terminal.
+-   Lectures that are HLS streams are downloaded by yt-dlp's own downloader instead of through aria2c, so their
+    progress is known while they download. yt-dlp still fetches `--concurrent-downloads` fragments at a time.
+-   aria2c no longer prints its progress readout into the debug log: it only reached the log once the file was
+    complete. The progress is read from aria2c's control file instead.
 
 ### Fixed
 

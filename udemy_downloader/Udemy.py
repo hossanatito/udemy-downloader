@@ -17,6 +17,7 @@ from pywidevine.device import Device
 from udemy_downloader.api import UdemyAPI, extract_course_name
 from udemy_downloader.config import AppPaths, DownloadConfig
 from udemy_downloader.constants import HEADERS, LOGGER_NAME
+from udemy_downloader.control import CANCELLED_MESSAGE, RunControl, use_control
 from udemy_downloader.downloader import MediaDownloader
 from udemy_downloader.errors import (
     BlockedByUdemy,
@@ -27,6 +28,7 @@ from udemy_downloader.errors import (
     NotSignedIn,
     SetupError,
 )
+from udemy_downloader.events import LectureFinished, LectureResult, LectureStarted, OnEvent, RunFinished, ignore_event
 from udemy_downloader.parser import (
     DOWNLOADABLE_ASSETS,
     HEIGHT_TO_WIDTH,
@@ -58,10 +60,20 @@ __all__ = ["DOWNLOADABLE_ASSETS", "HEIGHT_TO_WIDTH", "Udemy"]
 
 
 class Udemy:
-    def __init__(self, config: DownloadConfig, confirm: Confirm = terminal_confirm):
+    def __init__(
+        self,
+        config: DownloadConfig,
+        confirm: Confirm = terminal_confirm,
+        on_event: OnEvent = ignore_event,
+        control: RunControl | None = None,
+    ):
         self.config = config
         # asks yes/no questions: in the terminal for the command line, in a dialog for the desktop app
         self.confirm = confirm
+        # reports progress and lets another thread stop or pause the run (the desktop app's buttons)
+        self.control = control or RunControl()
+        if on_event is not ignore_event:
+            self.control.on_event = on_event
         self.chapter_filter: set[int] | None = None
         self.keys: dict[str, str] = {}
         self.cj: CookieJar | None = None
@@ -72,7 +84,7 @@ class Udemy:
         self.portal_name: str | None = None
         self.course_title: str | None = None
         self.course_slug: str | None = None
-        self.summary: dict = {"downloaded": 0, "already_present": 0, "failed": []}
+        self.summary: dict = self._empty_summary()
 
         self.paths = AppPaths.from_base(config.base_dir, config.out)
         self.home_dir = self.paths.base_dir
@@ -134,6 +146,10 @@ class Udemy:
             logger=self.logger,
         )
 
+    @staticmethod
+    def _empty_summary() -> dict:
+        return {"downloaded": 0, "already_present": 0, "failed": [], "skipped_protected": []}
+
     def _remove_hls_temp_dir(self) -> None:
         shutil.rmtree(self.hls_temp_dir, ignore_errors=True)
 
@@ -156,8 +172,8 @@ class Udemy:
         self.logger.addHandler(file_handler)
 
     def pre_check(self) -> None:
-        is_aria_installed = check_for_aria()
-        is_ffmpeg_installed, ffmpeg_version = check_for_ffmpeg()
+        is_aria_installed = check_for_aria(self.config.aria2c_path)
+        is_ffmpeg_installed, ffmpeg_version = check_for_ffmpeg(self.config.ffmpeg_path)
 
         if not is_aria_installed:
             raise SetupError("> Failed to find Aria2c!")
@@ -214,6 +230,16 @@ class Udemy:
 
         # the app's basic auth header is replaced by the bearer token (X-Udemy-Authorization) or cookies
         self.session._headers.pop("authorization", None)
+
+    def check_sign_in(self) -> str:
+        """
+        The signed in account's name, for the desktop app's sign in screen. Call visit() and update_auth() first.
+
+        Raises NotSignedIn if Udemy doesn't know who this is, or another DownloaderError if it can't be asked.
+        """
+        parsed = extract_course_name(self.config.course_url) if self.config.course_url else None
+        portal_name = parsed[0] if parsed else "www"
+        return self.api.get_account_name(portal_name)
 
     def get_course_info(self) -> None:
         self.logger.info("> Fetching course information, this may take a minute...")
@@ -406,8 +432,43 @@ class Udemy:
         course_dir = self.download_dir / sanitize_filename(course_name)
         course_dir.mkdir(parents=True, exist_ok=True)
 
-        self.summary = {"downloaded": 0, "already_present": 0, "failed": []}
+        self.summary = self._empty_summary()
+        with use_control(self.control):
+            try:
+                self._process_chapters(course_dir, total_chapters, total_lectures)
+            except Cancelled:
+                self.logger.info("> %s", CANCELLED_MESSAGE)
+                self.log_summary()
+                self._emit_run_finished(cancelled=True)
+                raise
+        self.log_summary()
+        self._emit_run_finished(cancelled=False)
 
+    def _emit_run_finished(self, cancelled: bool) -> None:
+        self.control.emit(
+            RunFinished(
+                downloaded=self.summary["downloaded"],
+                already_present=self.summary["already_present"],
+                failed=list(self.summary["failed"]),
+                skipped_protected=list(self.summary["skipped_protected"]),
+                cancelled=cancelled,
+            )
+        )
+
+    def _lecture_result(self, before: dict) -> tuple[LectureResult, list[str]]:
+        """What happened to a lecture, from how the summary changed while it was processed."""
+        problems = self.summary["failed"][len(before["failed"]) :]
+        if problems:
+            return "failed", problems
+        if len(self.summary["skipped_protected"]) > len(before["skipped_protected"]):
+            return "skipped_protected", []
+        if self.summary["downloaded"] > before["downloaded"]:
+            return "downloaded", []
+        if self.summary["already_present"] > before["already_present"]:
+            return "already_present", []
+        return "skipped", []
+
+    def _process_chapters(self, course_dir: Path, total_chapters, total_lectures) -> None:
         for chapter in self.parsed_data.get("chapters") or []:
             chapter_title: str = chapter.get("chapter_title")
             chapter_index = chapter.get("chapter_index")
@@ -423,43 +484,65 @@ class Udemy:
 
             for lecture in chapter.get("lectures") or []:
                 clazz = lecture.get("_class")
-
-                if clazz in ("quiz", "practice", "role-play"):
-                    if not self.config.download_quizzes:
-                        continue
-                    lecture_title = lecture.get("lecture_title")
-                    if (chapter_dir / sanitize_filename(f"{lecture_title}.html")).is_file():
-                        self.logger.info(
-                            f"      > {clazz.capitalize()} '{lecture_title}' is already downloaded, skipping..."
-                        )
-                        self.summary["already_present"] += 1
-                        continue
-                    try:
-                        if clazz == "quiz":
-                            ok = self.process_quiz(lecture, chapter_dir) is not False
-                        elif clazz == "practice":
-                            ok = self.process_practice(lecture, chapter_dir) is not False
-                        else:
-                            ok = self.process_role_play(lecture, chapter_dir)
-                    except Exception:
-                        self.logger.exception(f"    > Error processing {clazz}")
-                        ok = False
-                    if ok:
-                        self.summary["downloaded"] += 1
-                    else:
-                        self.summary["failed"].append(f"{lecture_title} ({clazz})")
+                if clazz in ("quiz", "practice", "role-play") and not self.config.download_quizzes:
                     continue
 
-                # one broken lecture must not end the whole run
-                try:
-                    self._process_lecture_entry(lecture, chapter_dir, total_lectures)
-                except Exception:
-                    self.logger.exception(
-                        "    > Unexpected error while processing lecture %s", lecture.get("lecture_title")
+                # a paused run waits here, between lectures, and a stopped one ends
+                self.control.checkpoint()
+                self.control.emit(
+                    LectureStarted(
+                        chapter_index=chapter_index,
+                        chapter_title=chapter_title,
+                        lecture_index=lecture.get("index"),
+                        lecture_title=lecture.get("lecture_title"),
+                        total_lectures=total_lectures,
                     )
-                    self.summary["failed"].append(f"{lecture.get('lecture_title')} (unexpected error)")
+                )
+                before = {
+                    key: list(value) if isinstance(value, list) else value for key, value in self.summary.items()
+                }
+                try:
+                    self._process_lecture(lecture, clazz, chapter_dir, total_lectures)
+                except Cancelled:
+                    self.control.emit(LectureFinished(lecture.get("lecture_title"), "cancelled"))
+                    raise
+                result, problems = self._lecture_result(before)
+                self.control.emit(LectureFinished(lecture.get("lecture_title"), result, problems))
 
-        self.log_summary()
+    def _process_lecture(self, lecture: dict, clazz, chapter_dir: Path, total_lectures) -> None:
+        """Save one curriculum item: a quiz, practice or role play page, or a lecture with its files."""
+        if clazz in ("quiz", "practice", "role-play"):
+            lecture_title = lecture.get("lecture_title")
+            if (chapter_dir / sanitize_filename(f"{lecture_title}.html")).is_file():
+                self.logger.info(f"      > {clazz.capitalize()} '{lecture_title}' is already downloaded, skipping...")
+                self.summary["already_present"] += 1
+                return
+            try:
+                if clazz == "quiz":
+                    ok = self.process_quiz(lecture, chapter_dir) is not False
+                elif clazz == "practice":
+                    ok = self.process_practice(lecture, chapter_dir) is not False
+                else:
+                    ok = self.process_role_play(lecture, chapter_dir)
+            except Cancelled:
+                raise
+            except Exception:
+                self.logger.exception(f"    > Error processing {clazz}")
+                ok = False
+            if ok:
+                self.summary["downloaded"] += 1
+            else:
+                self.summary["failed"].append(f"{lecture_title} ({clazz})")
+            return
+
+        # one broken lecture must not end the whole run
+        try:
+            self._process_lecture_entry(lecture, chapter_dir, total_lectures)
+        except Cancelled:
+            raise
+        except Exception:
+            self.logger.exception("    > Unexpected error while processing lecture %s", lecture.get("lecture_title"))
+            self.summary["failed"].append(f"{lecture.get('lecture_title')} (unexpected error)")
 
     def _process_lecture_entry(self, lecture: dict, chapter_dir: Path, total_lectures: int | None) -> None:
         """Download one lecture's video, captions and assets."""
@@ -481,6 +564,12 @@ class Udemy:
             if is_downloaded(lecture_path):
                 self.logger.info("      > Lecture '%s' is already downloaded, skipping...", lecture_title)
                 self.summary["already_present"] += 1
+            elif parsed_lecture.get("is_encrypted") and self.config.skip_protected:
+                self.logger.warning(
+                    "      > Lecture '%s' is DRM protected, skipping it",
+                    lecture_title,
+                )
+                self.summary["skipped_protected"].append(lecture_title)
             else:
                 if extension == "html":
                     html_content = parsed_lecture.get("html_content")
@@ -558,8 +647,10 @@ class Udemy:
                         if is_downloaded(chapter_dir / file_path):
                             self.logger.info("    > Asset '%s' is already downloaded, skipping...", file_path)
                             continue
-                        ret_code = download_aria(download_url, chapter_dir, file_path)
+                        ret_code = download_aria(download_url, chapter_dir, file_path, aria2c=self.config.aria2c_path)
                         self.logger.debug(f"      > Download return code: {ret_code}")
+                    except Cancelled:
+                        raise
                     except Exception:
                         self.logger.exception("> Error downloading asset")
                         self.summary["failed"].append(f"{lecture_title} (asset: {file_path})")
@@ -568,11 +659,13 @@ class Udemy:
 
     def log_summary(self) -> None:
         failed = self.summary["failed"]
+        protected = self.summary["skipped_protected"]
         self.logger.info(
-            "> Finished: %d downloaded, %d already present, %d failed",
+            "> Finished: %d downloaded, %d already present, %d failed%s",
             self.summary["downloaded"],
             self.summary["already_present"],
             len(failed),
+            f", {len(protected)} skipped (DRM protected)" if protected else "",
         )
         if failed:
             self.logger.warning("> These items failed, run the same command again to retry them:")
@@ -628,8 +721,10 @@ class Udemy:
             if is_downloaded(chapter_dir / filename):
                 self.logger.info(f"    > Practice asset '{filename}' already downloaded")
                 return
-            ret_code = download_aria(download_url, chapter_dir, filename)
+            ret_code = download_aria(download_url, chapter_dir, filename, aria2c=self.config.aria2c_path)
             self.logger.debug(f"      > Download return code: {ret_code}")
+        except Cancelled:
+            raise
         except Exception:
             self.logger.exception("    > Error downloading practice asset")
             self.summary["failed"].append(f"{lecture.get('lecture_title')} (practice asset: {filename})")

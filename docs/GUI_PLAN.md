@@ -17,7 +17,7 @@ When every box in a track is ticked, set its status in the table below to ✅ Do
 | Phase | Track | Area | Files | Status |
 | ----- | ----- | ---- | ----- | ------ |
 | 0 | — | Decisions to sign off | this document | ✅ Done |
-| 1 | A | Make the core embeddable | `udemy_downloader/*.py` | 🟨 In progress |
+| 1 | A | Make the core embeddable | `udemy_downloader/*.py` | ✅ Done |
 | 1 | B | Design: wireframes, copy and error catalogue | `docs/gui/` | ⬜ Not started |
 | 1 | C | Packaging spike | `packaging/`, `.github/workflows/` | ⬜ Not started |
 | 2 | A | Python bridge | `udemy_downloader/gui/bridge.py` | ⬜ Not started |
@@ -244,19 +244,33 @@ The command-line code assumes a terminal. These changes let a GUI drive it, and 
 - [x] Replace the `input("(y/n)")` prompt in `print_course_info` with a confirmation callback that the CLI
       answers on the terminal and the GUI answers with a dialog. _Done: `Udemy(config, confirm=...)`, with
       `terminal_confirm` in `udemy_downloader/prompts.py` as the default._
-- [ ] Add a progress-event interface (lecture started, bytes downloaded, lecture finished or failed or
+- [x] Add a progress-event interface (lecture started, bytes downloaded, lecture finished or failed or
       skipped, run finished) that the download code calls. The CLI keeps logging; the GUI updates its list.
-- [ ] Read aria2c's and yt-dlp's progress output and turn it into those events (percentage, speed, size).
-- [ ] Add cancellation: a cancel flag checked between lectures, and termination of the running aria2c, yt-dlp
-      or ffmpeg process; partial files are left to resume next time.
-- [ ] Add pause and resume on top of cancellation (stop after the current file, continue from the next one).
-- [ ] Report protected lectures as their own "skipped: protected" result instead of a failure, when the app runs
-      without keys or a device.
-- [ ] Add a "check sign-in" function that makes one request and returns the account name or a typed error.
-- [ ] Allow the app to set the paths to bundled ffmpeg, aria2c and yt-dlp instead of finding them on `PATH`.
-- [ ] Pick the H.265 encoder automatically: test the graphics-card encoders once, use the first that works,
-      and fall back to libx265.
-- [ ] Tests for each of the above, so the CLI's behaviour stays the same.
+      _Done: `udemy_downloader/events.py`; `Udemy(config, on_event=...)`. A lecture finishes as downloaded,
+      already_present, skipped, skipped_protected, failed (with the parts that failed) or cancelled._
+- [x] Read aria2c's and yt-dlp's progress output and turn it into those events (percentage, speed, size).
+      _Done: `udemy_downloader/progress.py`. aria2c holds its readout back until it exits when its output goes
+      to a pipe, so its control file (`.aria2`, rewritten every second) is read instead. HLS lectures now use
+      yt-dlp's own downloader, which prints a progress line per step._
+- [x] Add cancellation: a cancel flag checked between lectures, and termination of the running aria2c, yt-dlp
+      or ffmpeg process; partial files are left to resume next time. _Done: `RunControl.cancel()` in
+      `udemy_downloader/control.py`. It ends the tool and the programs it started (`taskkill /T` on Windows); the
+      run raises `Cancelled` after its summary. Checked with the real aria2c and yt-dlp: the next run continues
+      the partial file._
+- [x] Add pause and resume on top of cancellation (stop after the current file, continue from the next one).
+      _Done: `RunControl.pause()` and `resume()`; a paused run waits before it starts its next tool._
+- [x] Report protected lectures as their own "skipped: protected" result instead of a failure, when the app runs
+      without keys or a device. _Done: `DownloadConfig(skip_protected=True)`, which the app always sets. The
+      command line is unchanged and still tries them with a device or keys._
+- [x] Add a "check sign-in" function that makes one request and returns the account name or a typed error.
+      _Done: `Udemy.check_sign_in()` (after `visit()` and `update_auth()`), raising `NotSignedIn`._
+- [x] Allow the app to set the paths to bundled ffmpeg, aria2c and yt-dlp instead of finding them on `PATH`.
+      _Done: `ffmpeg_path`, `aria2c_path` and `ytdlp_path` in `DownloadConfig`._
+- [x] Pick the H.265 encoder automatically: test the graphics-card encoders once, use the first that works,
+      and fall back to libx265. _Done: `h265_encoder="auto"`, also on the command line as
+      `--h265-encoder auto`. Not yet tried on Windows with each graphics card: see Phase 1C._
+- [x] Tests for each of the above, so the CLI's behaviour stays the same. _Done: `tests/test_events.py`,
+      `test_control.py` and `test_progress.py`, and additions to the existing files; 475 tests pass._
 
 ### Track 1B: Design
 
@@ -272,6 +286,9 @@ The command-line code assumes a terminal. These changes let a GUI drive it, and 
       in GitHub Actions.
 - [ ] Bundle the Windows builds of ffmpeg (GPL, with libx265), aria2c and yt-dlp and check they run from inside the package,
       including from a folder whose path has spaces and non-English characters.
+- [ ] On Windows, check what Phase 1A could only test on Linux: Stop ends aria2c and yt-dlp with everything they
+      started (`taskkill /T`), the progress of aria2c's control file (version 0 files use the machine's byte order),
+      and `--h265-encoder auto` on an NVIDIA, an Intel and an AMD PC, and on one without a working encoder.
 - [ ] Measure installer size and start-up time, and record them in this document.
 - [ ] Check that WebView2 is present or installed automatically on Windows 10 and 11.
 - [ ] Check the app runs for a standard (non-administrator) Windows user and isn't flagged by Microsoft

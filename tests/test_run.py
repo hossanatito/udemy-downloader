@@ -96,7 +96,7 @@ def test_captions_and_assets_that_fail_are_reported_under_their_lecture(
     app = make_app(download_captions=True, download_assets=True)
     monkeypatch.setattr(app.downloader, "download_caption", lambda *args: False)
 
-    def failing(url, folder, name):
+    def failing(url, folder, name, **kwargs):
         raise Exception("Return code from the downloader was non-0 (error)")
 
     # only the asset downloads fail (the lecture loop imported download_aria by name)
@@ -122,7 +122,7 @@ def test_a_second_run_finds_everything_already_there(make_app, parsed_course, fa
 
     app.process_parsed_content()
 
-    assert app.summary == {"downloaded": 0, "already_present": 7, "failed": []}
+    assert app.summary == {"downloaded": 0, "already_present": 7, "failed": [], "skipped_protected": []}
     assert "Quiz '003 Chapter quiz' is already downloaded, skipping" in logs.text
     assert names(course_dir / CHAPTER_TWO) == [
         "001 Encrypted lecture.mp4",
@@ -148,7 +148,7 @@ def test_a_run_saves_the_videos_and_the_article_and_nothing_else(make_app, parse
     assert [name for _, _, name in fake_aria2] == ["001 Welcome.mp4", "002 No captions.mp4"]
     assert fake_aria2[0][0] == "https://media.example.invalid/assets/960001/1080.mp4?token=FAKE_TOKEN"
     # three videos and the article
-    assert app.summary == {"downloaded": 4, "already_present": 0, "failed": []}
+    assert app.summary == {"downloaded": 4, "already_present": 0, "failed": [], "skipped_protected": []}
 
 
 def test_the_quality_asked_for_is_used_for_every_lecture(make_app, parsed_course, fake_aria2):
@@ -214,6 +214,6 @@ def test_a_course_without_chapters_is_finished_quietly(make_app, logs):
 
     run(app, {"course_slug": COURSE_SLUG, "course_title": "Example Course", "chapters": [], "total_chapters": 0})
 
-    assert app.summary == {"downloaded": 0, "already_present": 0, "failed": []}
+    assert app.summary == {"downloaded": 0, "already_present": 0, "failed": [], "skipped_protected": []}
     assert names(app.download_dir / COURSE_FOLDER) == []
     assert "> Finished: 0 downloaded, 0 already present, 0 failed" in logs.text

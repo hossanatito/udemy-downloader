@@ -9,7 +9,9 @@ import pytest
 
 from udemy_downloader.config import DownloadConfig
 from udemy_downloader.constants import FFMPEG_COMMENT, LICENSE_URL, LOGGER_NAME
-from udemy_downloader.downloader import MediaDownloader
+from udemy_downloader.downloader import MediaDownloader, gpu_encoder_works
+from udemy_downloader.errors import Cancelled
+from udemy_downloader.progress import YTDLP_PROGRESS_ARGS
 from udemy_downloader.Session import UdemyRequestError
 
 from helpers import SAMPLE_VTT, FakeResponse
@@ -103,7 +105,7 @@ def tools(monkeypatch):
     """
     state = SimpleNamespace(failing=set(), calls=[], on_run=None)
 
-    def run(args, prefix):
+    def run(args, prefix, **kwargs):
         state.calls.append((prefix, args))
         if state.on_run is not None:
             state.on_run(args)
@@ -181,6 +183,11 @@ def test_nvenc_arguments(make_downloader, preset, nvenc_preset):
 def test_asking_for_nvenc_alone_still_encodes_h265(make_downloader):
     assert make_downloader(use_nvenc=True).use_h265 is True
     assert make_downloader().use_h265 is False
+
+
+@pytest.mark.parametrize("encoder", ["auto", "nvenc", "qsv", "amf"])
+def test_choosing_an_encoder_encodes_h265(make_downloader, encoder):
+    assert make_downloader(h265_encoder=encoder).use_h265 is True
 
 
 # --- H.265 encoding ------------------------------------------------------------------------------------
@@ -364,7 +371,7 @@ def test_a_lecture_with_no_sources_is_a_failure(make_downloader, chapter_dir, so
 
 
 def test_a_failed_download_is_a_failure_not_a_crash(make_downloader, chapter_dir, monkeypatch, caplog):
-    def fail(url, folder, name):
+    def fail(url, folder, name, **kwargs):
         raise Exception("Return code from the downloader was non-0 (error)")
 
     monkeypatch.setattr("udemy_downloader.downloader.download_aria", fail)
@@ -403,14 +410,12 @@ def test_an_hls_lecture_is_downloaded_by_yt_dl_into_the_lectures_folder(make_dow
             "YTDLP",
             [
                 "yt-dlp",
+                *YTDLP_PROGRESS_ARGS,
                 "--enable-file-urls",
                 "--force-generic-extractor",
                 "--concurrent-fragments",
                 "8",
-                "--downloader",
-                "aria2c",
-                "--downloader-args",
-                'aria2c:"--disable-ipv6"',
+                "--force-ipv4",
                 "-o",
                 str(path.with_suffix("")) + ".%(ext)s",
                 HLS["download_url"],
@@ -561,7 +566,7 @@ def test_a_language_with_a_path_separator_stays_in_the_lecture_folder(make_downl
 def test_a_failed_caption_download_is_retried(make_downloader, chapter_dir, monkeypatch, caplog):
     attempts = []
 
-    def flaky(url, folder, name):
+    def flaky(url, folder, name, **kwargs):
         attempts.append(url)
         if len(attempts) < 3:
             raise Exception("connection reset")
@@ -579,7 +584,7 @@ def test_a_failed_caption_download_is_retried(make_downloader, chapter_dir, monk
 def test_a_caption_that_keeps_failing_is_given_up(make_downloader, chapter_dir, monkeypatch, caplog):
     attempts = []
 
-    def always_fails(url, folder, name):
+    def always_fails(url, folder, name, **kwargs):
         attempts.append(url)
         raise Exception("connection reset")
 
@@ -807,3 +812,227 @@ def test_a_failed_drm_download_leaves_no_temporary_files_behind(drm, tools, monk
     if break_it is license_without_the_key:
         # the license session is closed whatever the license holds
         assert drm.closed == [1]
+
+
+# --- the tools' paths -------------------------------------------------------------------------------------------
+
+BUNDLED = {
+    "ffmpeg_path": r"C:\Program Files\YouDemall Offline\tools\ffmpeg.exe",
+    "aria2c_path": r"C:\Program Files\YouDemall Offline\tools\aria2c.exe",
+    "ytdlp_path": r"C:\Program Files\YouDemall Offline\tools\yt-dlp.exe",
+}
+
+
+def test_the_tools_the_app_ships_with_are_used(make_downloader, chapter_dir, tools, fake_aria2):
+    downloader = make_downloader(use_h265=True, **BUNDLED)
+    tools.on_run = ffmpeg_writes_output
+    downloader.download_lecture(lecture([mp4(720)]), chapter_dir / "001 Welcome.mp4", chapter_dir, **COURSE)
+
+    assert tools.calls[0][1][len(FFMPEG)] == BUNDLED["ffmpeg_path"]
+    assert downloader.ytdlp_command()[0] == BUNDLED["ytdlp_path"]
+    # yt-dlp is told where ffmpeg is, and finds aria2c through PATH, which is the only place it looks
+    command = downloader.ytdlp_command()
+    assert command[command.index("--ffmpeg-location") + 1] == BUNDLED["ffmpeg_path"]
+    assert downloader.ytdlp_env()["PATH"].split(os.pathsep)[0] == str(Path(BUNDLED["aria2c_path"]).parent)
+
+
+def test_the_aria2c_the_app_ships_with_downloads_the_files(make_downloader, chapter_dir, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "udemy_downloader.downloader.download_aria",
+        lambda url, folder, name, **kwargs: calls.append(kwargs) or Path(folder, name).write_bytes(b"x") or 0,
+    )
+
+    make_downloader(**BUNDLED).download_lecture(
+        lecture([mp4(720)]), chapter_dir / "001 Welcome.mp4", chapter_dir, **COURSE
+    )
+
+    assert calls == [{"aria2c": BUNDLED["aria2c_path"]}]
+
+
+def test_hls_downloads_are_labelled_with_the_lecture(make_downloader, chapter_dir, monkeypatch):
+    calls = []
+    monkeypatch.setattr("udemy_downloader.downloader.run_logged", lambda args, prefix, **kw: calls.append(kw) or 0)
+    downloader = make_downloader(**BUNDLED)
+
+    downloader.download_lecture(lecture([HLS]), chapter_dir / "001 Welcome.mp4", chapter_dir, **COURSE)
+
+    assert calls[0]["label"] == "001 Welcome.mp4"
+
+
+def test_tools_on_path_need_no_changes(make_downloader):
+    downloader = make_downloader()
+
+    assert downloader.ytdlp_command() == ["yt-dlp", *YTDLP_PROGRESS_ARGS]
+    assert downloader.ytdlp_env() is None
+
+
+# --- picking the H.265 encoder -------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def gpu(monkeypatch):
+    """Which graphics card encoders "work"; records the ones tried."""
+    state = SimpleNamespace(working=set(), tried=[])
+
+    def works(ffmpeg, encoder):
+        state.tried.append((ffmpeg, encoder))
+        return encoder in state.working
+
+    monkeypatch.setattr("udemy_downloader.downloader.gpu_encoder_works", works)
+    return state
+
+
+@pytest.mark.parametrize(
+    ("working", "expected"),
+    [
+        ({"hevc_nvenc", "hevc_qsv", "hevc_amf"}, "nvenc"),
+        ({"hevc_qsv", "hevc_amf"}, "qsv"),
+        ({"hevc_amf"}, "amf"),
+        (set(), "libx265"),
+    ],
+)
+def test_auto_uses_the_first_graphics_card_encoder_that_works(make_downloader, gpu, working, expected):
+    gpu.working = working
+
+    assert make_downloader(use_h265=True, h265_encoder="auto").h265_encoder == expected
+
+
+def test_the_encoders_are_only_tested_once(make_downloader, gpu):
+    downloader = make_downloader(use_h265=True, h265_encoder="auto", ffmpeg_path="tools/ffmpeg.exe")
+
+    downloader.h265_args()
+    downloader.h265_args()
+
+    assert gpu.tried == [
+        ("tools/ffmpeg.exe", "hevc_nvenc"),
+        ("tools/ffmpeg.exe", "hevc_qsv"),
+        ("tools/ffmpeg.exe", "hevc_amf"),
+    ]
+
+
+def test_nothing_is_tested_when_an_encoder_is_chosen(make_downloader, gpu):
+    assert make_downloader(use_h265=True).h265_encoder == "libx265"
+    assert make_downloader(use_nvenc=True, h265_encoder="auto").h265_encoder == "nvenc"
+    assert gpu.tried == []
+
+
+def test_intel_arguments(make_downloader):
+    downloader = make_downloader(use_h265=True, h265_encoder="qsv", h265_crf=26, h265_preset="ultrafast")
+
+    assert downloader.h265_args() == [
+        "-c:v",
+        "hevc_qsv",
+        "-global_quality",
+        "26",
+        "-preset",
+        "veryfast",
+        "-tag:v",
+        "hvc1",
+    ]
+
+
+def test_amd_arguments(make_downloader):
+    downloader = make_downloader(use_h265=True, h265_encoder="amf", h265_crf=26, h265_preset="slow")
+
+    assert downloader.h265_args() == [
+        "-c:v",
+        "hevc_amf",
+        "-rc",
+        "cqp",
+        "-qp_i",
+        "26",
+        "-qp_p",
+        "26",
+        "-quality",
+        "quality",
+        "-tag:v",
+        "hvc1",
+    ]
+
+
+def test_an_automatically_picked_nvenc_does_not_decode_on_the_gpu(make_downloader, gpu):
+    """CUDA decoding is only used when asked for with --use-nvenc, auto keeps the safer software decoding."""
+    gpu.working = {"hevc_nvenc"}
+    downloader = make_downloader(use_h265=True, h265_encoder="auto")
+
+    assert downloader.ffmpeg_prefix() == [*FFMPEG, "ffmpeg"]
+    assert downloader.h265_args()[:2] == ["-c:v", "hevc_nvenc"]
+
+
+def test_a_graphics_card_encoder_is_tested_with_a_tiny_encode(monkeypatch):
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args)
+        return SimpleNamespace(returncode=0 if "hevc_qsv" in args else 1)
+
+    monkeypatch.setattr("udemy_downloader.downloader.subprocess.run", run)
+
+    assert gpu_encoder_works("ffmpeg", "hevc_qsv") is True
+    assert gpu_encoder_works("ffmpeg", "hevc_nvenc") is False
+    assert calls[0][:2] == ["ffmpeg", "-hide_banner"]
+    assert calls[0][calls[0].index("-c:v") + 1] == "hevc_qsv"
+
+
+def test_an_encoder_test_that_cannot_run_is_a_failed_test(monkeypatch):
+    def missing(args, **kwargs):
+        raise FileNotFoundError(args[0])
+
+    monkeypatch.setattr("udemy_downloader.downloader.subprocess.run", missing)
+
+    assert gpu_encoder_works("ffmpeg", "hevc_nvenc") is False
+
+
+# --- stopping ------------------------------------------------------------------------------------------------
+
+
+def stops(*args, **kwargs):
+    raise Cancelled("stopped")
+
+
+def test_a_stop_while_encoding_keeps_the_original_and_removes_the_half_encoded_file(
+    make_downloader, chapter_dir, tools
+):
+    video = chapter_dir / "001 Welcome.mp4"
+    video.write_bytes(b"original")
+
+    def encoding_is_stopped(args):
+        Path(args[-1]).write_bytes(b"half encoded")
+        raise Cancelled("stopped")
+
+    tools.on_run = encoding_is_stopped
+
+    with pytest.raises(Cancelled):
+        make_downloader(use_h265=True).encode_h265(video)
+
+    assert video.read_bytes() == b"original"
+    assert [p.name for p in chapter_dir.iterdir()] == ["001 Welcome.mp4"]
+
+
+@pytest.mark.parametrize("source", ["mp4", "hls"])
+def test_a_stop_while_downloading_a_lecture_is_passed_on(make_downloader, chapter_dir, monkeypatch, source):
+    monkeypatch.setattr("udemy_downloader.downloader.download_aria", stops)
+    monkeypatch.setattr("udemy_downloader.downloader.run_logged", stops)
+
+    with pytest.raises(Cancelled):
+        make_downloader().download_lecture(
+            lecture([mp4(720) if source == "mp4" else HLS]), chapter_dir / "001 Welcome.mp4", chapter_dir, **COURSE
+        )
+
+
+def test_a_stop_while_downloading_a_caption_is_not_retried(make_downloader, chapter_dir, monkeypatch):
+    calls = []
+    monkeypatch.setattr("udemy_downloader.downloader.download_aria", lambda *a, **k: calls.append(a) or stops())
+
+    with pytest.raises(Cancelled):
+        make_downloader().download_caption(caption(), "001 Welcome.mp4", chapter_dir)
+
+    assert len(calls) == 1
+
+
+def test_a_stop_while_downloading_drm_tracks_is_passed_on(drm, tools):
+    tools.on_run = stops
+
+    with pytest.raises(Cancelled):
+        segments(drm)

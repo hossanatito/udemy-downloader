@@ -24,6 +24,8 @@ class DownloadConfig:
     h265_crf: int = 28
     h265_preset: str = "medium"
     use_nvenc: bool = False
+    # libx265, auto (the first graphics card encoder that works, else libx265), nvenc, qsv or amf
+    h265_encoder: str = "libx265"
     log_level_str: str = "INFO"
     id_as_course_name: bool = False
     out: str | None = None
@@ -32,6 +34,12 @@ class DownloadConfig:
     device: str | None = None
     assume_yes: bool = False
     base_dir: Path | str | None = None
+    # the tools, by name on PATH or by full path to the copies the desktop app ships with
+    ffmpeg_path: str = "ffmpeg"
+    aria2c_path: str = "aria2c"
+    ytdlp_path: str = "yt-dlp"
+    # report DRM protected lectures as skipped instead of trying them (the desktop app doesn't handle DRM)
+    skip_protected: bool = False
 
 
 @dataclass
