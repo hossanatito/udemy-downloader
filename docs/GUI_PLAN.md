@@ -1,0 +1,335 @@
+# Desktop App Plan (GUI for non-technical users)
+
+A plan for a desktop app that lets someone who has never opened a terminal save a course they are enrolled in.
+It uses the same phase and track format as [`FIX_PLAN.md`](FIX_PLAN.md): finish one phase before the next, and
+work on the **tracks** (A, B, C…) inside a phase **in parallel**, because they touch different files.
+
+**How to mark progress:** tick an item's box (`- [x]`) when it is merged and add the commit or PR link after it.
+When every box in a track is ticked, set its status in the table below to ✅ Done.
+
+## Status overview
+
+| Phase | Track | Area | Files | Status |
+| ----- | ----- | ---- | ----- | ------ |
+| 0 | — | Decisions to sign off | this document | ⬜ Not started |
+| 1 | A | Make the core embeddable | `udemy_downloader/*.py` | ⬜ Not started |
+| 1 | B | Design: wireframes, copy and error catalogue | `docs/gui/` | ⬜ Not started |
+| 1 | C | Packaging spike | `packaging/`, `.github/workflows/` | ⬜ Not started |
+| 2 | A | Python bridge | `udemy_downloader/gui/bridge.py` | ⬜ Not started |
+| 2 | B | Screens against a mocked bridge | `gui/` (frontend) | ⬜ Not started |
+| 2 | C | Settings and sign-in | `udemy_downloader/gui/settings.py` | ⬜ Not started |
+| 3 | — | Wire up, states, accessibility | frontend + bridge | ⬜ Not started |
+| 4 | — | Installers and distribution | `packaging/`, CI | ⬜ Not started |
+| 5 | — | Usability test, docs and release | `README.md`, `docs/` | ⬜ Not started |
+
+Legend: ⬜ Not started · 🟨 In progress · ✅ Done
+
+---
+
+## Who it is for
+
+Someone who has bought or subscribed to courses, wants to keep a copy to watch offline, and is comfortable
+installing an app and choosing a folder. They do **not** know what a terminal, a token, ffmpeg, HLS or a
+cookie is, and they should never have to.
+
+**Success looks like:** a first-time user installs the app, saves a chapter and opens the folder in under
+5 minutes, without help and without reading the README.
+
+## Scope
+
+**In scope**
+
+- Lecture videos that aren't DRM-protected, captions, downloadable files, articles, quizzes, practice tests and
+  role plays.
+- Windows, macOS and Linux, each with its own installer.
+- Signing in by reading the cookies of a browser the user is already logged into.
+
+**Out of scope (deliberately)**
+
+- **DRM-protected lectures.** The app shows them as "Protected, can't be saved" and skips them. There is no
+  screen for keys or device files. Making DRM removal easy for the general public adds legal risk under
+  anti-circumvention laws (for example the US DMCA) on top of breaking Udemy's terms, so the command line stays
+  the only way to do that.
+- Pasting bearer tokens. That stays a command-line option.
+- Batch downloads of many courses at once (a possible later version).
+- Udemy's name, logo or colours in the app's branding. The app gets its own name and icon so it can't be
+  mistaken for an official Udemy product; the README can still say which site it works with.
+
+---
+
+## Design direction
+
+The design guidance comes from the `design-taste-frontend` skill. That skill targets landing pages and treats
+multi-step product UI as out of scope, so only its general rules are used here: the design read, the dials,
+colour and shape locks, full UI states, accessibility, dark mode and the copy rules. Its landing-page rules
+(heroes, bento grids, logo walls, scroll effects) don't apply to a desktop utility.
+
+**Design read:** a small desktop utility for non-technical users, with a calm, trust-first language, leaning
+toward a plain native-feeling layout built with Tailwind v4 utilities, one accent colour and no decoration.
+
+### Dials
+
+| Dial | Value | Why |
+| ---- | ----- | --- |
+| `DESIGN_VARIANCE` | 3 | Predictable layout. People need to find the same button in the same place every time. |
+| `MOTION_INTENSITY` | 3 | Motion only for feedback and state changes (progress, a step finishing). Nothing decorative. |
+| `VISUAL_DENSITY` | 4 | Room to breathe, but a lecture list must still fit a laptop screen. |
+
+### Visual rules
+
+- **Theme:** follows the system's light or dark mode, with a manual switch in Settings. One theme for the whole
+  window. No pure black or pure white: zinc-950 and zinc-50 as the base.
+- **Colour:** neutral zinc greys and **one** accent, emerald (emerald-600 in light mode, emerald-400 in dark
+  mode), used only for the primary button, progress fill, focus ring and success states. Red is reserved for
+  errors and amber for warnings. No purple or blue glow, no gradients.
+- **Shape:** one radius rule, used everywhere: buttons and inputs 8px, panels and dialogs 12px, progress bars
+  fully round.
+- **Type:** Geist Sans for text and Geist Mono only for file sizes and speeds, self-hosted inside the app (no
+  network fonts). Body text at least 15px. Hierarchy comes from weight and colour, not huge headings.
+- **Icons:** Phosphor icons, regular weight, one family only. Every icon-only button also has a text label or
+  tooltip and an accessible name.
+- **Cards:** only where elevation means something (a dialog, the active download). Everything else is grouped
+  with spacing and single dividers.
+- **Motion:** 150 to 250 ms transitions on `transform` and `opacity` only, and none at all when the system asks
+  for reduced motion.
+
+### Copy rules
+
+- Plain words only. Say "protected" instead of DRM, "video quality" instead of HLS or resolution, "sign in"
+  instead of cookies or tokens.
+- Every error says **what happened** and **what to do next**, in one or two short sentences.
+- Button labels are 1 to 3 words and fit on one line. One label per intent: the main action is always
+  "Download", never also "Start" or "Save course".
+- No em-dashes in the app's text; use full stops, commas or colons.
+- Before release, read every visible string once more and rewrite anything vague or "clever".
+
+---
+
+## Screens and flow
+
+The app is one window with four steps shown as a simple step indicator at the top: **Sign in**, **Course**,
+**Download**, **Done**. Users can go back to any finished step.
+
+### 1. Sign in
+
+- "Which browser are you signed into Udemy with?" with a list of the browsers found on the computer, Firefox
+  first and marked "Recommended". (Reading Chrome's cookies on Windows is unreliable because of Chrome's newer
+  cookie encryption.)
+- A **Check** button that makes one test request and shows either "Signed in as …" or a clear fix ("Open
+  Firefox, sign in to Udemy, then press Check again").
+- An option to use an exported `cookies.txt` file sits behind "Other ways to sign in".
+- The last choice is remembered, so later launches start on the Course step if the check still passes.
+
+### 2. Course
+
+- A single field labelled "Course link" with helper text "Copy it from your browser's address bar". The label
+  is above the field; the example link is helper text, not a placeholder.
+- After the link is pasted, the app checks it, then shows the course title, the number of chapters and
+  lectures, and a chapter checklist (all chapters ticked by default, with "Select all" and "Select none").
+- **What to save:** checkboxes for Videos (on), Captions with a language picker (on, defaulting to the
+  system language), Course files (on), Quizzes and exercises (off).
+- **Video quality:** "Best available", "1080p", "720p", "480p (smaller files)".
+- **Save to:** a folder picker that defaults to the user's Videos or Downloads folder, plus the free space
+  left on that drive.
+- **More options** (collapsed): smaller files with H.265 (with a note that it takes longer), number of parallel
+  downloads, number lectures across chapters.
+
+### 3. Download
+
+- One overall progress bar with lectures done, total size and a time estimate.
+- A list grouped by chapter. Each lecture shows one status: waiting, downloading (with its own bar), done,
+  already saved, protected (skipped) or failed (with a one-line reason).
+- **Pause** and **Cancel** buttons. Cancel asks for confirmation and keeps everything already finished.
+- The computer is kept awake while downloading, and closing the window during a download asks first.
+
+### 4. Done
+
+- A short summary: saved, already there, protected, failed.
+- **Open folder** as the main button.
+- **Retry failed** when anything failed, and **Save another course**.
+- Failed items list their reason, with a "Copy details" link that copies the log path for bug reports.
+
+### Every screen has all its states
+
+| State | What the user sees |
+| ----- | ------------------ |
+| Loading | A skeleton in the shape of the content (course title, chapter rows), not a spinner on a blank page. |
+| Empty | A short sentence on what to do next, e.g. "Paste a course link to see its chapters." |
+| Error | An inline message next to the field or step it belongs to, with a retry action. Pop-up notices only for things that pass, like "Copied". |
+| Offline | A banner across the top: "No internet connection. Downloads will continue when you're back online." |
+
+### Error messages to write (Phase 1B)
+
+At least: not signed in or sign-in expired, not enrolled in this course, link isn't a course link, Udemy is
+blocking requests (Cloudflare), no internet, not enough disk space, folder can't be written to, a lecture is
+protected, a lecture's video is missing, and an unexpected error (with "Copy details").
+
+---
+
+## Technology
+
+**Recommended:** a Python desktop shell with **pywebview**, showing a small web frontend built with **React,
+Vite and Tailwind v4**, packaged with **PyInstaller**.
+
+- The download code stays in Python and is called directly, with no command line in between.
+- pywebview uses the system's own web view (WebView2 on Windows, WebKit on macOS, GTK or Qt on Linux), so the app
+  stays small and looks native enough.
+- The frontend is built to static files at release time; users never need Node.js.
+- Python and JavaScript talk through pywebview's `js_api` (calls from the page) and `evaluate_js` (progress
+  events pushed to the page).
+
+**Alternatives considered:** PySide6 (polished and fully native, but a bigger download and harder to style
+calmly), Flet (fast to build but less control over accessibility), and Tkinter (no extra dependency, but looks
+dated and is hard to make accessible).
+
+---
+
+## Phase 0: Decisions to sign off
+
+- [ ] Agree the scope above, including leaving DRM-protected lectures out of the app.
+- [ ] Choose the app's own name and icon (no Udemy branding).
+- [ ] Confirm the technology (pywebview + React/Vite/Tailwind + PyInstaller).
+- [ ] Decide whether to pay for code signing (see Phase 4) or ship unsigned builds at first.
+- [ ] Decide on licensing of the bundled tools: use an LGPL build of ffmpeg, include aria2c (GPL) and yt-dlp
+      (Unlicense), and list them with their licences in an "About" screen.
+
+## Phase 1: Foundations (all tracks in parallel)
+
+### Track 1A: Make the core embeddable
+
+The command-line code assumes a terminal. These changes let a GUI drive it, and they make the CLI better too.
+
+- [ ] Replace the 19 `sys.exit()` calls in `Udemy.py` and `api.py` with specific exceptions (`NotSignedIn`,
+      `NotEnrolled`, `CourseNotFound`, `BlockedByUdemy`, `KeyfileError`, ...). Only `main.py` turns them into
+      exit codes.
+- [ ] Replace the `input("(y/n)")` prompt in `print_course_info` with a confirmation callback that the CLI
+      answers on the terminal and the GUI answers with a dialog.
+- [ ] Add a progress-event interface (lecture started, bytes downloaded, lecture finished or failed or
+      skipped, run finished) that the download code calls. The CLI keeps logging; the GUI updates its list.
+- [ ] Read aria2c's and yt-dlp's progress output and turn it into those events (percentage, speed, size).
+- [ ] Add cancellation: a cancel flag checked between lectures, and termination of the running aria2c, yt-dlp
+      or ffmpeg process; partial files are left to resume next time.
+- [ ] Add pause and resume on top of cancellation (stop after the current file, continue from the next one).
+- [ ] Report protected lectures as their own "skipped: protected" result instead of a failure, when the app runs
+      without keys or a device.
+- [ ] Add a "check sign-in" function that makes one request and returns the account name or a typed error.
+- [ ] Allow the app to set the paths to bundled ffmpeg, aria2c and yt-dlp instead of finding them on `PATH`.
+- [ ] Tests for each of the above, so the CLI's behaviour stays the same.
+
+### Track 1B: Design
+
+- [ ] Low-fidelity wireframes of the four steps, in both light and dark mode.
+- [ ] A copy document with every visible string, written to the copy rules above.
+- [ ] The error catalogue: each error's message and next action.
+- [ ] A small token sheet: colours (zinc plus emerald), radius rule, type sizes, spacing, focus ring.
+- [ ] Contrast check of every colour pair against WCAG AA (4.5:1 for text, 3:1 for large text and UI parts).
+
+### Track 1C: Packaging spike
+
+- [ ] A "hello world" pywebview window packaged with PyInstaller for Windows, macOS and Linux, built in GitHub
+      Actions.
+- [ ] Bundle ffmpeg, aria2c and yt-dlp for each platform and architecture (including Apple Silicon) and check
+      they run from inside the package.
+- [ ] Measure installer size and start-up time, and record them in this document.
+- [ ] Check that WebView2 is present or installed automatically on Windows 10 and 11.
+
+## Phase 2: Build (all tracks in parallel)
+
+Needs Phase 1A's interfaces agreed (they can be stubbed while 1A is finished).
+
+### Track 2A: Python bridge
+
+- [ ] `bridge.py` exposing: `list_browsers`, `check_sign_in`, `load_course`, `start_download`, `pause`,
+      `resume`, `cancel`, `retry_failed`, `open_folder`, `choose_folder`, `free_space`.
+- [ ] Downloads run on a worker thread; progress events are batched (at most about 10 updates a second) and
+      pushed to the page.
+- [ ] Every exception from Phase 1A is turned into a typed error the page can show from the error catalogue.
+- [ ] A GUI log handler so "Copy details" can point at the current log file.
+
+### Track 2B: Screens against a mocked bridge
+
+- [ ] Frontend project (React, Vite, Tailwind v4, Phosphor icons, self-hosted Geist) under `gui/`.
+- [ ] A mock bridge that replays a recorded course, including slow, failing and protected lectures, so screens
+      can be built and reviewed without signing in.
+- [ ] The four steps and the step indicator.
+- [ ] Loading, empty, error and offline states for each step.
+- [ ] Light and dark themes from one set of tokens.
+
+### Track 2C: Settings and sign-in
+
+- [ ] Remember browser choice, last folder, quality, caption language and "what to save", in the user's
+      config folder (not next to the app).
+- [ ] Logs, the course cache and temp files also move to the user's app-data folder when run from the app.
+- [ ] Settings screen: theme, default folder, default quality, "Reset to defaults", "About" with licences.
+
+## Phase 3: Wire up and polish
+
+- [ ] Swap the mock bridge for the real one and run a full download of a free course on each platform.
+- [ ] Keyboard: every action reachable with Tab, Enter and Space; visible focus ring; Escape closes dialogs.
+- [ ] Screen readers: labels on every control, progress announced in a polite live region at sensible
+      intervals, not every percent.
+- [ ] Reduced motion respected; nothing flashes.
+- [ ] Window works from 900×600 up; text can be zoomed to 200% without breaking the layout.
+- [ ] Keep the computer awake during downloads, and ask before closing the window mid-download.
+- [ ] Copy self-check: every visible string re-read against the copy rules.
+
+## Phase 4: Installers and distribution
+
+- [ ] Windows installer (`.exe` or `.msi`), macOS `.dmg` (Apple Silicon and Intel), Linux AppImage, built by
+      GitHub Actions on every release tag.
+- [ ] Code signing: a Windows certificate and an Apple Developer account with notarisation. Without these,
+      Windows SmartScreen and macOS Gatekeeper show "unknown developer" warnings that put off exactly this
+      audience. If you ship unsigned at first, add step-by-step screenshots for getting past the warning.
+- [ ] An "update available" notice that checks GitHub releases (no automatic installs).
+- [ ] Checksums published with each release.
+
+## Phase 5: Usability test and release
+
+- [ ] Test with at least 5 non-technical people using the success measure above. Write down where each one
+      gets stuck, fix the top problems, and test again.
+- [ ] A "For non-technical users" section at the top of the README with download links and screenshots.
+- [ ] A short help page: signing in, choosing quality, what "protected" means, where files go.
+- [ ] Release notes and a version bump.
+
+---
+
+## Parallel work at a glance
+
+```
+Phase 0:  [Decisions]                                         ← first
+             │
+Phase 1:  [1A Core embeddable] [1B Design] [1C Packaging spike]   ← all at once
+             │
+Phase 2:  [2A Bridge] [2B Screens on mock] [2C Settings]      ← all at once
+             │
+Phase 3:  [Wire up + accessibility]                           ← alone
+             │
+Phase 4:  [Installers + signing]                              ← can start once 1C is done
+             │
+Phase 5:  [Usability test + release]
+```
+
+## Risks
+
+| Risk | Effect | What to do |
+| ---- | ------ | ---------- |
+| Chrome's cookie encryption on Windows | Sign-in fails for Chrome users | Recommend Firefox, keep the cookies.txt route, explain it in the sign-in error. |
+| Udemy changes its API or Cloudflare rules | The app stops working for everyone at once | The update notice from Phase 4, and clear "Udemy is blocking requests" errors. |
+| No code signing | Users are scared off by security warnings | Budget for certificates, or document the warning with screenshots. |
+| Bundled tool licences | Legal problems with redistribution | LGPL ffmpeg build, licence list in About, source links. |
+| Trademark | Takedown if it looks official | Own name and icon, no Udemy logo or colours. |
+| Maintenance of three platforms | Slow fixes | All builds and smoke tests in CI from Phase 1C onwards. |
+
+## Design checklist before release
+
+- [ ] One theme at a time, following the system, with no part of the window in the other theme.
+- [ ] One accent colour (emerald) used the same way everywhere.
+- [ ] One radius rule used everywhere.
+- [ ] Every button's text passes WCAG AA against its background, in both themes.
+- [ ] Every form field has a label above it, helper text where useful and the error below it.
+- [ ] No button label wraps to two lines.
+- [ ] One label per intent.
+- [ ] Loading, empty, error and offline states exist for every step.
+- [ ] Every animation is there to show feedback or a state change, and turns off with reduced motion.
+- [ ] Icons are all Phosphor, with accessible names.
+- [ ] No em-dashes, no jargon, every error says what to do next.
