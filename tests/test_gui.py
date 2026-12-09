@@ -114,6 +114,8 @@ def test_reset_keeps_the_sign_in(home):
 
 def test_the_folder_defaults_to_videos_or_downloads(home, tmp_path, monkeypatch):
     monkeypatch.setattr(settings_module.Path, "home", lambda: tmp_path)
+    # on Windows the real known folders would be found first
+    monkeypatch.setattr(settings_module, "_known_folder", lambda folder_id: None)
     (tmp_path / "Downloads").mkdir()
 
     assert Settings().to_json()["folder"] == str(tmp_path / "Downloads")
@@ -169,7 +171,7 @@ def test_browser_names_for_messages():
         (
             OSError(errno.ENOSPC, "No space left on device"),
             {"folder": "D:\\Kurse"},
-            ("disk_full", {"drive": "D:\\Kurse"}),
+            ("disk_full", {"drive": "D:"}),
         ),
         (PermissionError(errno.EACCES, "denied"), {}, ("folder_not_writable", {})),
         (SetupError("ffmpeg missing"), {}, ("app_damaged", {})),

@@ -6,7 +6,7 @@ looks up for the text. Only plain data crosses to the page: {"id": ..., "params"
 import errno
 import re
 import traceback
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from udemy_downloader.errors import (
     BlockedByUdemy,
@@ -62,8 +62,9 @@ def error_for(error: BaseException, *, browser: str | None = None, signed_in: bo
 def _drive(folder) -> str:
     if not folder:
         return "this drive"
+    # read as a Windows path wherever this runs, so "D:\\Kurse" is "D:" in tests on any system too
     path = Path(folder)
-    return path.drive or path.anchor or str(path)
+    return PureWindowsPath(folder).drive or path.anchor or str(path)
 
 
 _PART = re.compile(r"\((caption: [^)]*|asset: .*|practice asset: .*|quiz|practice|role-play|unexpected error)\)$")
