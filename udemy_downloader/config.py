@@ -17,6 +17,7 @@ class DownloadConfig:
     quality: int | None = None
     keep_vtt: bool = False
     concurrent_downloads: int = 1
+    parallel_lectures: int = 1
     load_from_file: bool = False
     save_to_file: bool = False
     info: bool = False

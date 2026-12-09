@@ -31,8 +31,9 @@ const CSP = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",
-  "img-src 'self' data:",
-  "connect-src 'self'",
+  "img-src 'self' data: http://127.0.0.1:*",
+  "media-src 'self' http://127.0.0.1:*",
+  "connect-src 'self' http://127.0.0.1:*",
   "object-src 'none'",
   "base-uri 'self'",
 ].join("; ");

@@ -1,18 +1,22 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
+import type { Dispatch } from "react";
 import { connect } from "./bridge";
 import type { Bridge, Theme } from "./bridge/types";
 import { AppLogo } from "./components/AppLogo";
-import { OfflineBanner, TopBar, UpdateBanner } from "./components/TopBar";
+import { Sidebar } from "./components/Sidebar";
+import { OfflineBanner, UpdateBanner } from "./components/TopBar";
 import { Dialog, Skeleton } from "./components/ui";
 import { t } from "./copy";
+import { ActivityLog } from "./screens/ActivityLog";
 import { Course, optionsFor } from "./screens/Course";
 import { Done } from "./screens/Done";
 import { Download } from "./screens/Download";
-import { SignIn } from "./screens/SignIn";
+import { Library } from "./screens/Library";
+import { Player } from "./screens/Player";
 import { About, Settings } from "./screens/Settings";
+import { SignIn } from "./screens/SignIn";
 import { Context } from "./state/context";
 import { initialState, reduce, type Action } from "./state/store";
-import type { Dispatch } from "react";
 
 /** Follow the theme setting; "system" follows Windows and changes with it. */
 function useTheme(theme: Theme | undefined) {
@@ -29,8 +33,7 @@ function useTheme(theme: Theme | undefined) {
 }
 
 /**
- * ?step=course|download|done opens the app further in, for reviewing a screen with the mock bridge. It goes through
- * the same calls a person would make, so what shows is what they would see.
+ * ?step=course|download|done opens the app further in, for reviewing a screen with the mock bridge.
  */
 async function jumpTo(step: string, bridge: Bridge, dispatch: Dispatch<Action>) {
   if (!["course", "download", "done"].includes(step)) return;
@@ -44,7 +47,16 @@ async function jumpTo(step: string, bridge: Bridge, dispatch: Dispatch<Action>) 
   dispatch({ type: "course", course: loaded.course });
   const { settings } = await bridge.get_state();
   const started = await bridge.start_download(optionsFor(loaded.course, settings));
-  if (started.ok) dispatch({ type: "started", lectures: started.lectures, folder: started.folder, at: Date.now() });
+  if (started.ok) {
+    dispatch({
+      type: "started",
+      lectures: started.lectures,
+      folder: started.folder,
+      at: Date.now(),
+      courseId: started.course_id ?? loaded.course.id ?? null,
+      courseTitle: loaded.course.title,
+    });
+  }
 }
 
 export function App() {
@@ -64,6 +76,12 @@ export function App() {
       if (!current) return;
       setBridge(connected);
       dispatch({ type: "loaded", app });
+      void connected.get_library?.().then((items) => {
+        if (current) dispatch({ type: "library", library: items });
+      });
+      void connected.get_logs?.().then((entries) => {
+        if (current && entries.length) dispatch({ type: "logs", logs: entries });
+      });
       void connected.check_update?.().then((update) => {
         if (current && update) dispatch({ type: "update", update });
       });
@@ -71,7 +89,7 @@ export function App() {
       if (step) {
         await jumpTo(step, connected, dispatch);
       } else if (app.settings.browser) {
-        // Returning users start on the Course step if their remembered sign-in still passes.
+        // Returning users land directly on the Courses dashboard if their remembered sign-in still passes.
         const signedIn = await connected.check_sign_in(app.settings.browser, app.settings.cookies_file);
         if (current && signedIn.ok) {
           dispatch({ type: "signed_in", name: signedIn.name });
@@ -84,46 +102,65 @@ export function App() {
     };
   }, []);
 
-  // Escape closes About -> Settings -> active step when no modal dialog is open.
+  // Escape closes About -> Settings when no modal dialog is open.
   useEffect(() => {
-    if (state.view === "steps") return;
+    if (state.tab !== "about") return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
       event.preventDefault();
-      dispatch({ type: "view", view: state.view === "about" ? "settings" : "steps" });
+      dispatch({ type: "tab", tab: "settings" });
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [state.view]);
+  }, [state.tab]);
 
   const context = useMemo(() => (bridge ? { bridge, state, dispatch } : null), [bridge, state]);
 
   if (!context) return <Starting />;
 
+  const activePlayerCourse =
+    state.tab === "library" && state.playerCourseId
+      ? (state.library.find((c) => c.id === state.playerCourseId) ?? null)
+      : null;
+
   const screen =
-    state.view === "settings" ? (
+    state.tab === "settings" ? (
       <Settings />
-    ) : state.view === "about" ? (
+    ) : state.tab === "about" ? (
       <About />
+    ) : state.tab === "activity" ? (
+      <ActivityLog />
+    ) : state.tab === "library" ? (
+      activePlayerCourse ? (
+        <Player course={activePlayerCourse} />
+      ) : (
+        <Library />
+      )
     ) : state.step === "sign_in" ? (
       <SignIn />
-    ) : state.step === "course" ? (
-      <Course />
     ) : state.step === "download" ? (
       <Download />
-    ) : (
+    ) : state.step === "done" ? (
       <Done />
+    ) : (
+      <Course />
     );
 
   return (
     <Context.Provider value={context}>
-      <div className="flex h-full min-w-0 flex-col">
-        <TopBar />
-        <OfflineBanner />
-        <UpdateBanner />
-        {/* keyed so each step starts fresh and its title takes focus */}
-        <div key={`${state.view}-${state.step}`} className="flex min-h-0 flex-1 flex-col">
-          {screen}
+      <div className="flex h-full min-w-0 bg-bg">
+        <Sidebar />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col p-2.5 pl-0">
+          <div className="workspace-canvas flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px]">
+            <OfflineBanner />
+            <UpdateBanner />
+            <div
+              key={`${state.tab}-${state.tab === "courses" ? state.step : (state.playerCourseId ?? "")}`}
+              className="flex min-h-0 flex-1 flex-col"
+            >
+              {screen}
+            </div>
+          </div>
         </div>
         <Dialog
           open={state.closeAsked}
@@ -145,17 +182,30 @@ export function App() {
 /** What shows while the bridge connects: the window's frame, so the app never opens blank. */
 function Starting() {
   return (
-    <div className="flex h-full flex-col" aria-busy="true">
-      <header className="border-b border-divider">
-        <div className="mx-auto flex min-h-16 max-w-[1040px] items-center gap-2.5 px-4 font-semibold tracking-[-0.015em] sm:px-8">
+    <div className="flex h-full bg-bg" aria-busy="true">
+      <aside className="flex w-[224px] shrink-0 flex-col gap-5 px-3 py-4">
+        <div className="flex items-center gap-2.5 px-2.5 pt-1 font-semibold tracking-[-0.015em]">
           <AppLogo size={26} />
           <span>{t("app.name")}</span>
         </div>
-      </header>
-      <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-4 px-4 py-8 sm:px-8">
-        <Skeleton className="h-7 w-40 max-w-full" />
-        <Skeleton className="h-5 w-96 max-w-full" />
-        <Skeleton className="mt-4 h-48 w-[640px] max-w-full rounded-panel" />
+        <div className="flex flex-col gap-2 px-2">
+          <Skeleton className="h-9 w-full rounded-control" />
+          <Skeleton className="h-9 w-full rounded-control" />
+          <Skeleton className="h-9 w-full rounded-control" />
+        </div>
+      </aside>
+      <div className="flex flex-1 flex-col p-2.5 pl-0">
+        <div className="workspace-canvas flex flex-1 flex-col gap-4 rounded-[14px] px-8 py-8">
+          <Skeleton className="h-7 w-44 max-w-full" />
+          <Skeleton className="h-5 w-80 max-w-full" />
+          <Skeleton className="mt-2 h-11 w-full max-w-[760px] rounded-control" />
+          <div className="mt-2 grid grid-cols-4 gap-3 max-w-[760px]">
+            <Skeleton className="h-20 rounded-panel" />
+            <Skeleton className="h-20 rounded-panel" />
+            <Skeleton className="h-20 rounded-panel" />
+            <Skeleton className="h-20 rounded-panel" />
+          </div>
+        </div>
       </div>
     </div>
   );

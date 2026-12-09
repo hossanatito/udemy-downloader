@@ -1,27 +1,45 @@
-import { ArrowSquareOutIcon, FolderIcon, MonitorIcon, MoonIcon, SunIcon, type Icon } from "@phosphor-icons/react";
+import { CheckCircleIcon as CheckCircle2, FileTextIcon as FileText, FolderIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
-import type { About as AboutData, Quality, Settings as SettingsData, Theme } from "../bridge/types";
-import { AppLogo } from "../components/AppLogo";
-import { Button, Field, Screen, Select, Skeleton, Title } from "../components/ui";
+import type {
+  About as AboutData,
+  BridgeError,
+  H265Encoder,
+  H265Preset,
+  Quality,
+  Settings as SettingsData,
+  Theme,
+} from "../bridge/types";
+import { Button, Checkbox, ErrorMessage, Field, Screen, Select, Title } from "../components/ui";
 import { t } from "../copy";
 import { useApp } from "../state/context";
 
-const THEMES: { value: Theme; icon: Icon }[] = [
-  { value: "system", icon: MonitorIcon },
-  { value: "light", icon: SunIcon },
-  { value: "dark", icon: MoonIcon },
-];
+const THEMES: Theme[] = ["system", "light", "dark"];
 const QUALITIES: Quality[] = ["best", "1080", "720", "480"];
+const PARALLEL = Array.from({ length: 10 }, (_, i) => String(i + 1));
+const ENCODERS: { value: H265Encoder; key: string }[] = [
+  { value: "auto", key: "settings.encoder_auto" },
+  { value: "libx265", key: "settings.encoder_cpu" },
+  { value: "nvenc", key: "settings.encoder_nvenc" },
+  { value: "qsv", key: "settings.encoder_qsv" },
+  { value: "amf", key: "settings.encoder_amf" },
+];
+const PRESETS: H265Preset[] = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"];
 
-/** Settings save as they change, so the only way out is Back. */
 export function Settings() {
   const { bridge, state, dispatch } = useApp();
   const settings = state.settings;
+  const browsers = state.app?.browsers ?? [];
+  const [browser, setBrowser] = useState(settings?.browser ?? browsers.find((b) => b.installed)?.id ?? "firefox");
+  const [cookiesFile, setCookiesFile] = useState(settings?.cookies_file ?? "");
+  const [checking, setChecking] = useState(false);
+  const [authError, setAuthError] = useState<BridgeError | null>(null);
+  const [authSuccess, setAuthSuccess] = useState<string | null>(null);
+
   if (!settings) return null;
 
   async function save(changes: Partial<SettingsData>) {
-    const result = await bridge.save_settings(changes);
-    dispatch({ type: "settings", settings: result.settings });
+    const saved = await bridge.save_settings(changes);
+    dispatch({ type: "settings", settings: saved.settings });
   }
 
   async function changeFolder() {
@@ -29,85 +47,301 @@ export function Settings() {
     if (chosen) await save({ folder: chosen.folder });
   }
 
+  async function pickCookiesFile() {
+    const chosen = await bridge.choose_cookies_file();
+    if (chosen) {
+      setCookiesFile(chosen);
+      setBrowser("file");
+      setAuthError(null);
+      setAuthSuccess(null);
+    }
+  }
+
+  async function testSignIn() {
+    setChecking(true);
+    setAuthError(null);
+    setAuthSuccess(null);
+    const result = await bridge.check_sign_in(browser, browser === "file" ? cookiesFile || null : null);
+    setChecking(false);
+    if (result.ok) {
+      dispatch({ type: "signed_in", name: result.name });
+      setAuthSuccess(result.name);
+      const refreshed = await bridge.get_state();
+      dispatch({ type: "settings", settings: refreshed.settings });
+    } else {
+      setAuthError(result.error);
+    }
+  }
+
+  async function reset() {
+    const saved = await bridge.reset_settings();
+    dispatch({ type: "settings", settings: saved.settings });
+  }
+
   return (
-    <Screen
-      label={t("settings.title")}
-      footer={
-        <>
-          <Button onClick={() => dispatch({ type: "view", view: "steps" })}>{t("settings.close")}</Button>
-          <span className="flex-1" />
-          <Button variant="link" onClick={() => dispatch({ type: "view", view: "about" })}>
-            {t("nav.about")}
-          </Button>
-        </>
-      }
-    >
-      <div className="flex max-w-[600px] flex-col gap-7">
-        <Title>{t("settings.title")}</Title>
+    <main aria-label={t("settings.title")} className="scroll-region flex-1 overflow-y-auto px-6 py-7 sm:px-9">
+      <div className="screen-enter mx-auto flex w-full max-w-[920px] flex-col gap-8">
+        <header className="flex flex-col gap-1 border-b border-divider pb-5">
+          <Title>{t("settings.title")}</Title>
+          <p className="text-caption text-muted">{t("settings.subtitle")}</p>
+        </header>
 
-        <div className="card-panel flex flex-col gap-6 p-5">
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 font-medium text-heading">{t("settings.theme")}</legend>
-            <div className="inline-flex w-fit gap-1 rounded-control border border-divider bg-bg p-1">
-              {THEMES.map(({ value: theme, icon: ThemeIcon }) => (
-                <label
-                  key={theme}
-                  className={`flex h-9 cursor-pointer items-center gap-2 rounded-[6px] px-3.5 text-caption transition duration-150 ease-token has-[:focus-visible]:shadow-[var(--focus-ring)] ${
-                    settings.theme === theme
-                      ? "bg-surface font-medium text-text shadow-[0_1px_2px_rgb(9_9_11/0.1)]"
-                      : "text-muted hover:text-text"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="theme"
-                    value={theme}
-                    className="sr-only"
-                    checked={settings.theme === theme}
-                    onChange={() => void save({ theme })}
-                  />
-                  <ThemeIcon size={16} aria-hidden />
-                  {t(`settings.theme_${theme}`)}
-                </label>
-              ))}
-            </div>
-          </fieldset>
+        {/* 1. Sign in */}
+        <SettingsSection title={t("settings.section_signin")} description={t("settings.section_signin_desc")}>
+          <div className="flex flex-col gap-4">
+            {state.signedInAs && (
+              <div className="flex items-center gap-2 rounded-control bg-accent-soft px-3.5 py-2.5 text-caption font-medium text-accent-text">
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{t("sign_in.signed_in_as", { name: state.signedInAs })}</span>
+              </div>
+            )}
 
-          <Field id="default-folder-label" label={t("settings.folder")}>
-            <div className="flex gap-2.5">
-              <span className="selectable flex h-10 min-w-0 flex-1 items-center gap-2 rounded-control border border-strong bg-bg px-3">
-                <FolderIcon size={18} aria-hidden className="shrink-0 text-muted" />
-                <span className="truncate text-caption" title={settings.folder}>
-                  {settings.folder}
+            <Field label={t("sign_in.browser_label")}>
+              <Select
+                label={t("sign_in.browser_label")}
+                value={browser}
+                onChange={(value) => {
+                  setBrowser(value);
+                  setAuthError(null);
+                  setAuthSuccess(null);
+                }}
+                options={[
+                  ...browsers.map((b) => ({
+                    value: b.id,
+                    label: `${b.name}${b.recommended ? ` (${t("sign_in.recommended")})` : ""}${!b.installed ? ` - ${t("sign_in.not_found")}` : ""}`,
+                  })),
+                  { value: "file", label: t("sign_in.cookies_file_label") },
+                ]}
+              />
+            </Field>
+
+            {browser === "file" && (
+              <Field label={t("sign_in.cookies_file_label")} help={t("sign_in.cookies_file_help")}>
+                <div className="flex items-center gap-2">
+                  <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-control border border-divider bg-surface px-3 text-caption">
+                    <FileText className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                    <span className="truncate text-text">{cookiesFile || "cookies.txt"}</span>
+                  </div>
+                  <Button onClick={() => void pickCookiesFile()}>{t("sign_in.cookies_file_choose")}</Button>
+                </div>
+              </Field>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="primary" onClick={() => void testSignIn()} disabled={checking}>
+                {checking ? t("sign_in.checking") : t("settings.test_signin")}
+              </Button>
+              {authSuccess && (
+                <span className="text-caption font-medium text-accent-text">
+                  {t("sign_in.signed_in_as", { name: authSuccess })}
                 </span>
-              </span>
-              <Button aria-describedby="default-folder-label" onClick={() => void changeFolder()}>
-                {t("course.folder_change")}
+              )}
+            </div>
+            {authError && <ErrorMessage error={authError} onAction={() => void testSignIn()} />}
+          </div>
+        </SettingsSection>
+
+        {/* 2. Saving */}
+        <SettingsSection title={t("settings.section_saving")} description={t("settings.section_saving_desc")}>
+          <div className="flex flex-col gap-5">
+            <Field label={t("settings.folder")}>
+              <div className="flex items-center gap-2">
+                <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-control border border-divider bg-surface px-3 text-caption">
+                  <FolderIcon size={17} aria-hidden className="shrink-0 text-muted" />
+                  <span className="truncate" title={settings.folder}>
+                    {settings.folder}
+                  </span>
+                </div>
+                <Button onClick={() => void changeFolder()}>{t("course.folder_change")}</Button>
+              </div>
+            </Field>
+
+            <div className="card-panel flex flex-col gap-3 p-4">
+              <Checkbox
+                checked={settings.save_videos}
+                onChange={(on) => void save({ save_videos: on })}
+                label={t("course.save_videos")}
+              />
+              <Checkbox
+                checked={settings.save_captions}
+                onChange={(on) => void save({ save_captions: on })}
+                label={t("course.save_captions")}
+              />
+              <Checkbox
+                checked={settings.save_files}
+                onChange={(on) => void save({ save_files: on })}
+                label={t("course.save_files")}
+              />
+              <Checkbox
+                checked={settings.save_quizzes}
+                onChange={(on) => void save({ save_quizzes: on })}
+                label={t("course.save_quizzes")}
+              />
+            </div>
+
+            <div className="flex flex-col gap-3">
+              <div>
+                <Checkbox
+                  checked={settings.keep_vtt}
+                  onChange={(on) => void save({ keep_vtt: on })}
+                  label={t("settings.keep_vtt")}
+                />
+                <p className="mt-0.5 pl-8 text-caption text-muted">{t("settings.keep_vtt_help")}</p>
+              </div>
+              <Checkbox
+                checked={settings.numbering}
+                onChange={(on) => void save({ numbering: on })}
+                label={t("course.numbering")}
+              />
+              <div>
+                <Checkbox
+                  checked={settings.id_as_course_name}
+                  onChange={(on) => void save({ id_as_course_name: on })}
+                  label={t("settings.id_folder")}
+                />
+                <p className="mt-0.5 pl-8 text-caption text-muted">{t("settings.id_folder_help")}</p>
+              </div>
+            </div>
+          </div>
+        </SettingsSection>
+
+        {/* 3. Video & Speed */}
+        <SettingsSection title={t("settings.section_video")} description={t("settings.section_video_desc")}>
+          <div className="flex flex-col gap-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <Field label={t("settings.quality")}>
+                <Select
+                  label={t("settings.quality")}
+                  value={settings.quality}
+                  onChange={(value) => void save({ quality: value as Quality })}
+                  options={QUALITIES.map((quality) => ({ value: quality, label: t(`course.quality_${quality}`) }))}
+                />
+              </Field>
+              <Field label={t("settings.parallel_lectures")} help={t("settings.parallel_lectures_help")}>
+                <Select
+                  label={t("settings.parallel_lectures")}
+                  value={String(settings.parallel_lectures ?? 2)}
+                  onChange={(value) => void save({ parallel_lectures: Number(value) })}
+                  options={["1", "2", "3", "4"].map((value) => ({ value, label: value }))}
+                />
+              </Field>
+              <Field label={t("course.parallel_label")} help={t("course.parallel_help")}>
+                <Select
+                  label={t("course.parallel_label")}
+                  value={String(settings.parallel)}
+                  onChange={(value) => void save({ parallel: Number(value) })}
+                  options={PARALLEL.map((value) => ({ value, label: value }))}
+                />
+              </Field>
+            </div>
+
+            <div className="card-panel flex flex-col gap-4 p-4">
+              <div>
+                <Checkbox checked={settings.h265} onChange={(on) => void save({ h265: on })} label={t("course.h265")} />
+                <p className="mt-0.5 pl-8 text-caption text-muted">{t("course.h265_help")}</p>
+              </div>
+
+              {settings.h265 && (
+                <div className="grid grid-cols-1 gap-4 border-t border-divider pt-4 sm:grid-cols-2">
+                  <Field label={t("settings.encoder_label")}>
+                    <Select
+                      label={t("settings.encoder_label")}
+                      value={settings.h265_encoder ?? "auto"}
+                      onChange={(value) => void save({ h265_encoder: value as H265Encoder })}
+                      options={ENCODERS.map((enc) => ({ value: enc.value, label: t(enc.key) }))}
+                    />
+                  </Field>
+                  <Field label={t("settings.preset_label")}>
+                    <Select
+                      label={t("settings.preset_label")}
+                      value={settings.h265_preset ?? "medium"}
+                      onChange={(value) => void save({ h265_preset: value as H265Preset })}
+                      options={PRESETS.map((preset) => ({ value: preset, label: preset }))}
+                    />
+                  </Field>
+                  <div className="sm:col-span-2">
+                    <Field
+                      label={`${t("settings.crf_label")}: ${settings.h265_crf ?? 28}`}
+                      help={t("settings.crf_help")}
+                    >
+                      <input
+                        type="range"
+                        min={18}
+                        max={35}
+                        step={1}
+                        value={settings.h265_crf ?? 28}
+                        onChange={(e) => void save({ h265_crf: Number(e.target.value) })}
+                        className="w-full accent-[var(--accent)]"
+                      />
+                    </Field>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </SettingsSection>
+
+        {/* 4. Appearance & Reset */}
+        <SettingsSection title={t("settings.section_appearance")} description={t("settings.section_appearance_desc")}>
+          <div className="flex flex-col gap-5">
+            <fieldset className="flex flex-col gap-2">
+              <legend className="text-caption font-medium text-text">{t("settings.theme")}</legend>
+              <div className="flex flex-wrap gap-2">
+                {THEMES.map((theme) => (
+                  <label
+                    key={theme}
+                    className={`flex h-10 cursor-pointer items-center gap-2 rounded-control border px-3.5 text-caption font-medium transition-colors duration-[var(--duration)] ${
+                      settings.theme === theme
+                        ? "border-accent bg-accent-soft text-accent-text"
+                        : "border-divider bg-surface text-text hover:border-strong"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="theme"
+                      value={theme}
+                      checked={settings.theme === theme}
+                      onChange={() => void save({ theme })}
+                      className="sr-only"
+                    />
+                    {t(`settings.theme_${theme}`)}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <div className="flex flex-wrap items-center gap-3 border-t border-divider pt-4">
+              <Button variant="secondary" onClick={() => void reset()}>
+                {t("settings.reset")}
+              </Button>
+              <Button variant="link" onClick={() => dispatch({ type: "tab", tab: "about" })}>
+                {t("nav.about")}
               </Button>
             </div>
-          </Field>
-
-          <Field label={t("settings.quality")}>
-            <Select
-              label={t("settings.quality")}
-              value={settings.quality}
-              onChange={(quality) => void save({ quality })}
-              options={QUALITIES.map((quality) => ({ value: quality, label: t(`course.quality_${quality}`) }))}
-            />
-          </Field>
-        </div>
-
-        <div>
-          <Button
-            onClick={() =>
-              void bridge.reset_settings().then((result) => dispatch({ type: "settings", settings: result.settings }))
-            }
-          >
-            {t("settings.reset")}
-          </Button>
-        </div>
+          </div>
+        </SettingsSection>
       </div>
-    </Screen>
+    </main>
+  );
+}
+
+function SettingsSection({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="grid grid-cols-1 gap-4 border-b border-divider pb-8 last:border-b-0 md:grid-cols-[240px_minmax(0,1fr)] md:gap-8">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-[15px] font-semibold text-text">{title}</h2>
+        <p className="text-[13.5px] leading-relaxed text-muted">{description}</p>
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
   );
 }
 
@@ -116,67 +350,59 @@ export function About() {
   const [about, setAbout] = useState<AboutData | null>(null);
 
   useEffect(() => {
-    void bridge.about().then(setAbout);
+    let current = true;
+    void bridge.about().then((data) => current && setAbout(data));
+    return () => {
+      current = false;
+    };
   }, [bridge]);
 
   return (
     <Screen
       label={t("about.title")}
-      footer={<Button onClick={() => dispatch({ type: "view", view: "settings" })}>{t("nav.back")}</Button>}
+      footer={<Button onClick={() => dispatch({ type: "tab", tab: "settings" })}>{t("nav.back")}</Button>}
     >
-      <div className="flex max-w-[680px] flex-col gap-7">
-        <Title>{t("about.title")}</Title>
-
-        <div className="card-elevated flex items-start gap-4 p-5">
-          <AppLogo size={48} />
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <p className="font-semibold tracking-[-0.015em] text-heading">{t("app.name")}</p>
-              {about ? (
-                <span className="rounded-full bg-accent-soft px-2.5 py-0.5 font-mono text-caption font-medium text-accent-text">
-                  {t("about.version", { version: about.version })}
-                </span>
-              ) : (
-                <Skeleton className="h-5 w-24" />
-              )}
-            </div>
-            <p className="text-caption text-muted">{t("app.disclaimer")}</p>
-          </div>
+      <div className="flex max-w-[680px] flex-col gap-6">
+        <div className="flex flex-col gap-1">
+          <Title>{t("about.title")}</Title>
+          <p className="font-medium text-text">{t("app.name")}</p>
+          {about && <p className="text-caption text-muted">{t("about.version", { version: about.version })}</p>}
+          <p className="mt-2 text-caption text-muted">{t("app.disclaimer")}</p>
         </div>
 
-        <section aria-labelledby="tools-label" className="flex flex-col gap-2">
-          <h2 id="tools-label" className="font-semibold text-heading">
-            {t("about.tools_label")}
-          </h2>
-          <ul className="card-elevated flex flex-col divide-y divide-divider overflow-hidden">
-            {about
-              ? about.tools.map((tool) => (
-                  <li key={tool.name} className="flex flex-col gap-1 px-4 py-3">
-                    <span>
-                      {t("about.tool_row", { name: tool.name, version: tool.version, licence: tool.licence })}
-                    </span>
-                    <span className="flex flex-wrap gap-x-6">
-                      <Button variant="link" onClick={() => void bridge.open_url(tool.source)}>
+        {about && about.tools.length > 0 && (
+          <section className="flex flex-col gap-3">
+            <h2 className="font-medium text-heading">{t("about.tools_label")}</h2>
+            <ul className="card-panel divide-y divide-divider">
+              {about.tools.map((tool) => (
+                <li key={tool.name} className="flex flex-col gap-2 px-4 py-3.5">
+                  <p>{t("about.tool_row", { name: tool.name, version: tool.version, licence: tool.licence })}</p>
+                  <div className="flex flex-wrap gap-3 text-caption">
+                    {tool.source && (
+                      <button
+                        type="button"
+                        onClick={() => void bridge.open_url(tool.source)}
+                        className="cursor-pointer rounded-control font-medium text-accent-text hover:underline"
+                      >
                         {t("about.tool_source")}
-                        <ArrowSquareOutIcon size={16} aria-hidden />
-                      </Button>
-                      {tool.licence_files.map((file) => (
-                        <Button key={file} variant="link" onClick={() => void bridge.open_licence(file)}>
-                          {tool.licence_files.length > 1
-                            ? `${t("about.tool_licence")} (${file})`
-                            : t("about.tool_licence")}
-                        </Button>
-                      ))}
-                    </span>
-                  </li>
-                ))
-              : [0, 1, 2].map((index) => (
-                  <li key={index} className="px-4 py-4">
-                    <Skeleton className="h-5 w-2/3" />
-                  </li>
-                ))}
-          </ul>
-        </section>
+                      </button>
+                    )}
+                    {tool.licence_files.map((file) => (
+                      <button
+                        key={file}
+                        type="button"
+                        onClick={() => void bridge.open_licence(file)}
+                        className="cursor-pointer rounded-control font-medium text-accent-text hover:underline"
+                      >
+                        {t("about.tool_licence")}
+                      </button>
+                    ))}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <div>
           <Button onClick={() => void bridge.open_log_folder()}>{t("about.logs")}</Button>

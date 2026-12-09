@@ -51,6 +51,15 @@ export function Done() {
     { key: "done.failed", count: failed.length, tone: "text-danger", icon: WarningCircleIcon, fill: true },
   ].filter((item) => item.count > 0 || item.key === "done.saved");
 
+  async function openInPlayer() {
+    if (bridge.get_library) {
+      const lib = await bridge.get_library();
+      dispatch({ type: "library", library: lib });
+    }
+    const targetId = result?.course_id ?? state.download?.courseId ?? course?.id ?? null;
+    dispatch({ type: "open_player", courseId: targetId });
+  }
+
   return (
     <Screen
       label={t("done.title")}
@@ -62,7 +71,7 @@ export function Done() {
               dispatch({ type: "step", step: "course" });
             }}
           >
-            {t("done.another")}
+            {t("dash.back_courses")}
           </Button>
           <span className="flex-1" />
           {failed.length > 0 && (
@@ -70,9 +79,14 @@ export function Done() {
               {t("done.retry")}
             </Button>
           )}
-          <Button variant="primary" icon={FolderOpenIcon} onClick={() => void bridge.open_folder(result.folder)}>
+          <Button variant="secondary" icon={FolderOpenIcon} onClick={() => void bridge.open_folder(result.folder)}>
             {t("done.open_folder")}
           </Button>
+          {(result.downloaded > 0 || result.already_present > 0) && (
+            <Button variant="primary" onClick={() => void openInPlayer()}>
+              {t("dash.watch")}
+            </Button>
+          )}
         </>
       }
     >

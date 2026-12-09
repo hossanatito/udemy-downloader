@@ -19,6 +19,7 @@ import shutil
 import socket
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,9 +29,16 @@ from udemy_downloader.config import DownloadConfig
 from udemy_downloader.constants import LOGGER_NAME
 from udemy_downloader.control import RunControl
 from udemy_downloader.errors import Cancelled
-from udemy_downloader.events import Event, FileProgress, LectureFinished, LectureStarted, RunFinished
+from udemy_downloader.events import Activity, Event, FileProgress, LectureFinished, LectureStarted, RunFinished
 from udemy_downloader.gui import APP_NAME
 from udemy_downloader.gui.browsers import BY_ID, list_browsers
+from udemy_downloader.gui.library import (
+    CourseHistoryStore,
+    MediaServer,
+    WatchProgressStore,
+    course_id_for,
+    scan_library,
+)
 from udemy_downloader.gui.messages import error_for, lecture_reason
 from udemy_downloader.gui.settings import SettingsStore, data_dir, system_language
 from udemy_downloader.gui.updates import check_for_update
@@ -39,10 +47,11 @@ from udemy_downloader.Udemy import Udemy
 
 logger = logging.getLogger(f"{LOGGER_NAME}.gui")
 
-VERSION = "1.4.3"
+VERSION = "1.5.0"
 # at most this many batches of events a second reach the page
 EVENTS_PER_SECOND = 10
 LOGS_KEPT = 20
+LIVE_LOG_LIMIT = 500
 
 
 class Ui(Protocol):
@@ -170,10 +179,50 @@ class EventPump:
         ]
 
 
+class _LiveLogHandler(logging.Handler):
+    """Captures recent log records in memory and forwards them to the Activity log UI."""
+
+    def __init__(self, on_entry: Callable[[dict], None] | None = None):
+        super().__init__(level=logging.INFO)
+        self._lock = threading.Lock()
+        self._entries: deque[dict] = deque(maxlen=LIVE_LOG_LIMIT)
+        self._counter = 0
+        self._on_entry = on_entry
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            message = record.getMessage()
+        except Exception:
+            message = str(record.msg)
+        with self._lock:
+            self._counter += 1
+            entry = {
+                "id": self._counter,
+                "timestamp": time.strftime("%H:%M:%S", time.localtime(record.created)),
+                "level": record.levelname,
+                "logger": record.name,
+                "message": message,
+            }
+            self._entries.append(entry)
+        if self._on_entry is not None:
+            try:
+                self._on_entry(entry)
+            except Exception:
+                pass
+
+    def entries(self) -> list[dict]:
+        with self._lock:
+            return list(self._entries)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+
 class GuiLog:
     """The app's log file in the user's app-data folder; "Copy details" points at it."""
 
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, on_entry: Callable[[dict], None] | None = None):
         self.folder = folder
         self.folder.mkdir(parents=True, exist_ok=True)
         for old in sorted(self.folder.glob("*.log"))[:-LOGS_KEPT]:
@@ -183,12 +232,22 @@ class GuiLog:
         self.handler.setFormatter(
             logging.Formatter("[%(asctime)s] [%(name)s] [%(funcName)s:%(lineno)d] %(levelname)s: %(message)s")
         )
+        self.live = _LiveLogHandler(on_entry=on_entry)
         root = logging.getLogger(LOGGER_NAME)
         root.setLevel(logging.INFO)
         root.addHandler(self.handler)
+        root.addHandler(self.live)
+
+    def entries(self) -> list[dict]:
+        return self.live.entries()
+
+    def clear(self) -> None:
+        self.live.clear()
 
     def close(self) -> None:
-        logging.getLogger(LOGGER_NAME).removeHandler(self.handler)
+        root = logging.getLogger(LOGGER_NAME)
+        root.removeHandler(self.handler)
+        root.removeHandler(self.live)
         self.handler.close()
 
 
@@ -200,6 +259,9 @@ class _Run:
     folder: Path
     course_folder: Path
     videos_wanted: bool
+    course_id: str = ""
+    course_title: str = ""
+    lectures: list[dict] = field(default_factory=list)
     thread: threading.Thread | None = None
     current: str | None = None
     file_bytes: dict[str, int] = field(default_factory=dict)
@@ -208,6 +270,20 @@ class _Run:
     online: bool = True
     finished: threading.Event = field(default_factory=threading.Event)
     failed: list[dict] = field(default_factory=list)
+    had_error: bool = False
+    summary: dict | None = None
+
+
+@dataclass
+class _QueuedRun:
+    course_id: str
+    course_title: str
+    udemy: Udemy
+    options: dict
+    folder: Path
+    course_folder: Path
+    lectures: list[dict]
+    videos_wanted: bool
 
 
 def _chapter_name(title: str | None) -> str:
@@ -239,15 +315,29 @@ class Bridge:
         self._online = online
         self._update_checker = update_checker
         self._watch_interval = watch_interval
-        self._log = GuiLog(log_folder or data_dir() / "logs")
         self._pump = EventPump(self._send)
+        self._log = GuiLog(log_folder or data_dir() / "logs", on_entry=self._on_log_entry)
+        self._history = CourseHistoryStore()
+        self._progress = WatchProgressStore()
+        self._media = MediaServer()
         self._lock = threading.Lock()
         self._load_lock = threading.Lock()
         self._udemy: Udemy | None = None
+        self._loaded_udemy: Udemy | None = None
+        self._loaded_course: dict | None = None
+        self._courses_cache: dict[str, tuple[Udemy, dict]] = {}
+        self._auth_browser: str | None = None
+        self._auth_cookies_file: str | None = None
         self._account: str | None = None
         self._run: _Run | None = None
+        self._queue: deque[_QueuedRun] = deque()
         self._last_options: dict | None = None
+        self._last_udemy: Udemy | None = None
+        self._last_course_id: str | None = None
         logger.info("%s %s started", APP_NAME, VERSION)
+
+    def _on_log_entry(self, entry: dict) -> None:
+        self._pump.put({"type": "log", "entry": entry})
 
     # --- start up and settings ---------------------------------------------------------------------------------
 
@@ -257,6 +347,7 @@ class Bridge:
             "settings": self._store.settings.to_json(),
             "browsers": list_browsers(),
             "system_language": system_language(),
+            "courses": self._history.list(),
         }
 
     def list_browsers(self) -> list[dict]:
@@ -292,6 +383,8 @@ class Bridge:
             return self._fail(error, browser=browser)
         with self._lock:
             self._udemy, self._account = udemy, name
+            self._auth_browser = browser
+            self._auth_cookies_file = cookies_file if browser == "file" else None
         self._store.update({"browser": browser, "cookies_file": cookies_file if browser == "file" else None})
         logger.info("Signed in with %s", browser)
         return {"ok": True, "name": name}
@@ -317,24 +410,73 @@ class Bridge:
 
     def load_course(self, url: str) -> dict:
         with self._load_lock:
-            udemy = self._udemy
-            if udemy is None:
+            if self._udemy is None:
                 return {
                     "ok": False,
                     "error": {"id": "signed_out", "params": {"browser": "your browser"}, "details": ""},
                 }
-            if self._downloading():
-                return self._fail(RuntimeError("a download is running"))
+            # Use a fresh Udemy instance if a download is running or self._udemy is already cached for another course.
+            with self._lock:
+                udemy_in_use = self._downloading() or any(u is self._udemy for u, _ in self._courses_cache.values())
+            if udemy_in_use and self._auth_browser:
+                try:
+                    udemy = self._new_udemy(self._auth_browser, self._auth_cookies_file)
+                    udemy.visit("www")
+                    udemy.update_auth()
+                except Exception as error:
+                    return self._fail(error, browser=self._auth_browser, signed_in=True)
+            else:
+                udemy = self._udemy
             try:
                 udemy.config.course_url = (url or "").strip()
                 udemy.config.use_continuous_lecture_numbers = self._store.settings.numbering
+                udemy.config.id_as_course_name = self._store.settings.id_as_course_name
                 udemy.visit()
                 udemy.get_course_info()
                 udemy.get_course_content()
                 udemy.parse_course()
             except Exception as error:
                 return self._fail(error, browser=udemy.config.browser, signed_in=True)
-            return {"ok": True, "course": self._course_json(udemy)}
+            course_data = self._course_json(udemy)
+            course_id = course_data["id"]
+            with self._lock:
+                self._loaded_udemy = udemy
+                self._loaded_course = course_data
+                self._courses_cache[course_id] = (udemy, course_data)
+            existing = self._history.get(course_id)
+            keep_status = existing and existing.get("status") in ("downloading", "queued")
+            self._history.upsert(
+                {
+                    "id": course_id,
+                    "url": course_data["url"],
+                    "title": course_data["title"],
+                    "image": course_data["image"] or (existing.get("image") if existing else None),
+                    "folder": existing.get("folder", "") if existing else "",
+                    "status": existing["status"] if keep_status else "ready",
+                    "total_lectures": course_data["lecture_count"],
+                    "downloaded": existing.get("downloaded", 0) if existing else 0,
+                    "already_present": existing.get("already_present", 0) if existing else 0,
+                    "protected": course_data["protected_count"],
+                    "failed": existing.get("failed", 0) if existing else 0,
+                    "run_bytes": existing.get("run_bytes", 0) if existing else 0,
+                }
+            )
+            self._pump.put({"type": "courses_updated", "courses": self._history.list()})
+            return {"ok": True, "course": course_data}
+
+    def get_course_details(self, course_id: str) -> dict:
+        """Return cached chapter/lecture details for a saved course, or re-load its URL if needed."""
+        with self._lock:
+            cached = self._courses_cache.get(course_id)
+            if cached is not None:
+                udemy, course_data = cached
+                self._loaded_udemy = udemy
+                self._loaded_course = course_data
+                return {"ok": True, "course": course_data}
+        entry = self._history.get(course_id)
+        if not entry or not entry.get("url"):
+            return {"ok": False, "error": {"id": "unexpected", "params": {}, "details": "course not found"}}
+        return self.load_course(entry["url"])
 
     def _course_json(self, udemy: Udemy) -> dict:
         chapters, languages, protected = [], {}, 0
@@ -367,6 +509,7 @@ class Bridge:
         default = next((code for code in codes if code.split("_")[0] == wanted.split("_")[0]), None)
         default = default or next((code for code in codes if code.startswith("en")), codes[0] if codes else None)
         return {
+            "id": course_id_for(url=udemy.config.course_url, title=udemy.course_title),
             "title": udemy.course_title,
             "url": udemy.config.course_url,
             "image": self._fetch_course_image(udemy),
@@ -425,16 +568,47 @@ class Bridge:
         target = path or (str(self._run.course_folder) if self._run else self._store.settings.to_json()["folder"])
         self._ui.open_path(target)
 
-    # --- download ----------------------------------------------------------------------------------------------
+    # --- download & queue --------------------------------------------------------------------------------------
 
     def start_download(self, options: dict) -> dict:
-        udemy = self._udemy
+        options = dict(options or {})
+        requested_id = options.get("course_id")
+        udemy: Udemy | None = None
+        loaded_course: dict | None = None
+        if requested_id:
+            with self._lock:
+                cached = self._courses_cache.get(str(requested_id))
+                if cached is not None:
+                    udemy, loaded_course = cached
+            if udemy is None:
+                entry = self._history.get(str(requested_id))
+                if entry and entry.get("url"):
+                    reloaded = self.load_course(entry["url"])
+                    if not reloaded.get("ok"):
+                        return reloaded
+                    with self._lock:
+                        cached = self._courses_cache.get(str(requested_id))
+                        if cached is not None:
+                            udemy, loaded_course = cached
+        if udemy is None:
+            with self._lock:
+                udemy = self._loaded_udemy or self._udemy
+                loaded_course = self._loaded_course
         if udemy is None or not udemy.parsed_data:
             return {"ok": False, "error": {"id": "unexpected", "params": {}, "details": "no course loaded"}}
-        if self._downloading():
-            return self._fail(RuntimeError("a download is already running"))
-        options = dict(options or {})
-        chapters = {int(index) for index in options.get("chapters") or []}
+        raw_lectures = options.get("lectures")
+        lecture_filter = {str(key) for key in raw_lectures} if raw_lectures is not None else None
+        raw_chapters = options.get("chapters")
+        if raw_chapters is None and lecture_filter is None:
+            # 1-click Download from a saved dashboard card defaults to all chapters.
+            chapters = {int(ch.get("chapter_index")) for ch in udemy.parsed_data.get("chapters") or []}
+        else:
+            chapters = {int(index) for index in raw_chapters or []}
+        if lecture_filter is not None:
+            if not lecture_filter:
+                return {"ok": False, "error": {"id": "nothing_selected", "params": {}, "details": ""}}
+            if not chapters:
+                chapters = {int(key.split(":", 1)[0]) for key in lecture_filter if ":" in key}
         if not chapters:
             return {"ok": False, "error": {"id": "nothing_selected", "params": {}, "details": ""}}
         folder = Path(options.get("folder") or self._store.settings.to_json()["folder"])
@@ -461,34 +635,131 @@ class Bridge:
         config.download_quizzes = settings.save_quizzes
         config.quality = None if settings.quality == "best" else int(settings.quality)
         config.use_h265 = settings.h265
-        config.h265_encoder = "auto" if settings.h265 else "libx265"
+        config.h265_encoder = settings.h265_encoder if settings.h265 else "libx265"
+        config.h265_crf = settings.h265_crf
+        config.h265_preset = settings.h265_preset
         config.concurrent_downloads = settings.parallel
+        config.parallel_lectures = settings.parallel_lectures
         config.use_continuous_lecture_numbers = settings.numbering
+        config.keep_vtt = settings.keep_vtt
+        config.id_as_course_name = settings.id_as_course_name
         udemy.refresh_from_config()
         udemy.download_dir = folder
         udemy.parse_course()
         udemy.chapter_filter = chapters
+        udemy.lecture_filter = lecture_filter
 
-        lectures = self._plan(udemy, chapters, settings.save_quizzes)
+        lectures = self._plan(udemy, chapters, settings.save_quizzes, lecture_filter)
+        course_folder = udemy.course_dir()
+        course_title = udemy.course_title or course_folder.name
+        course_id = course_id_for(url=udemy.config.course_url, folder=course_folder, title=course_title)
+        image = (
+            loaded_course.get("image")
+            if loaded_course and loaded_course.get("url") == udemy.config.course_url
+            else None
+        )
+
+        with self._lock:
+            is_busy = self._downloading()
+            self._last_options = options
+            self._last_udemy = udemy
+            self._last_course_id = course_id
+            # Detach loaded_udemy once claimed by a run/queue so future loads won't overwrite it.
+            if self._loaded_udemy is udemy:
+                self._loaded_udemy = None
+
+            status = "queued" if is_busy else "downloading"
+            self._history.upsert(
+                {
+                    "id": course_id,
+                    "url": udemy.config.course_url,
+                    "title": course_title,
+                    "image": image,
+                    "folder": str(course_folder),
+                    "status": status,
+                    "total_lectures": len(lectures),
+                    "downloaded": 0,
+                    "already_present": 0,
+                    "protected": 0,
+                    "failed": 0,
+                    "run_bytes": 0,
+                    "last_options": options,
+                }
+            )
+            self._pump.put({"type": "courses_updated", "courses": self._history.list()})
+
+            if is_busy:
+                self._queue.append(
+                    _QueuedRun(
+                        course_id=course_id,
+                        course_title=course_title,
+                        udemy=udemy,
+                        options=options,
+                        folder=folder,
+                        course_folder=course_folder,
+                        lectures=lectures,
+                        videos_wanted=settings.save_videos,
+                    )
+                )
+                logger.info("Queued download: %s (%d lectures)", course_title, len(lectures))
+                return {
+                    "ok": True,
+                    "queued": True,
+                    "course_id": course_id,
+                    "lectures": lectures,
+                    "folder": str(course_folder),
+                }
+
+            self._launch_run_locked(
+                course_id=course_id,
+                course_title=course_title,
+                udemy=udemy,
+                options=options,
+                folder=folder,
+                course_folder=course_folder,
+                lectures=lectures,
+                videos_wanted=settings.save_videos,
+            )
+        return {
+            "ok": True,
+            "queued": False,
+            "course_id": course_id,
+            "lectures": lectures,
+            "folder": str(course_folder),
+        }
+
+    def _launch_run_locked(
+        self,
+        *,
+        course_id: str,
+        course_title: str,
+        udemy: Udemy,
+        options: dict,
+        folder: Path,
+        course_folder: Path,
+        lectures: list[dict],
+        videos_wanted: bool,
+    ) -> _Run:
         control = RunControl()
         run = _Run(
             udemy=udemy,
             control=control,
             options=options,
             folder=folder,
-            course_folder=udemy.course_dir(),
-            videos_wanted=settings.save_videos,
+            course_folder=course_folder,
+            videos_wanted=videos_wanted,
+            course_id=course_id,
+            course_title=course_title,
+            lectures=lectures,
         )
         control.on_event = lambda event: self._on_event(run, event)
         udemy.control = control
-        with self._lock:
-            self._run = run
-            self._last_options = options
+        self._run = run
         run.thread = threading.Thread(target=self._work, args=(run,), name="youdemall-download", daemon=True)
         run.thread.start()
         threading.Thread(target=self._watch_connection, args=(run,), name="youdemall-online", daemon=True).start()
         logger.info("Download started: %d lectures into %s", len(lectures), run.course_folder)
-        return {"ok": True, "lectures": lectures, "folder": str(run.course_folder)}
+        return run
 
     _REMEMBERED = (
         "quality",
@@ -498,12 +769,23 @@ class Bridge:
         "save_files",
         "save_quizzes",
         "h265",
+        "h265_encoder",
+        "h265_crf",
+        "h265_preset",
         "parallel",
+        "parallel_lectures",
         "numbering",
+        "keep_vtt",
+        "id_as_course_name",
     )
 
     @staticmethod
-    def _plan(udemy: Udemy, chapters: set[int], quizzes: bool) -> list[dict]:
+    def _plan(
+        udemy: Udemy,
+        chapters: set[int],
+        quizzes: bool,
+        lecture_filter: set[str] | None = None,
+    ) -> list[dict]:
         """The lectures the run will go through, in order (the same filters as Udemy._process_chapters)."""
         plan = []
         for chapter in udemy.parsed_data.get("chapters") or []:
@@ -512,10 +794,13 @@ class Bridge:
             for lecture in chapter.get("lectures") or []:
                 if lecture.get("_class") in ("quiz", "practice", "role-play") and not quizzes:
                     continue
+                key = lecture_key(chapter.get("chapter_index"), lecture.get("index"))
+                if lecture_filter is not None and key not in lecture_filter:
+                    continue
                 asset = ((lecture.get("data") or {}).get("asset")) or {}
                 plan.append(
                     {
-                        "key": lecture_key(chapter.get("chapter_index"), lecture.get("index")),
+                        "key": key,
                         "chapter": _chapter_name(chapter.get("chapter_title")),
                         "chapter_index": chapter.get("chapter_index"),
                         "title": lecture.get("lecture_title"),
@@ -526,9 +811,13 @@ class Bridge:
 
     def retry_failed(self) -> dict:
         """Run the same download again: everything already saved is skipped, so only what failed is tried."""
-        if self._last_options is None:
+        with self._lock:
+            options = self._last_options
+            if self._loaded_udemy is None and self._last_udemy is not None:
+                self._loaded_udemy = self._last_udemy
+        if options is None:
             return {"ok": False, "error": {"id": "unexpected", "params": {}, "details": "nothing to retry"}}
-        return self.start_download(self._last_options)
+        return self.start_download(options)
 
     def pause(self) -> None:
         if run := self._run:
@@ -544,7 +833,9 @@ class Bridge:
             self._pump.put({"type": "paused", "paused": False})
 
     def cancel(self) -> None:
-        if run := self._run:
+        with self._lock:
+            run = self._run
+        if run:
             run.control.cancel()
 
     def is_downloading(self) -> bool:
@@ -561,6 +852,7 @@ class Bridge:
         except Cancelled:
             pass  # RunFinished(cancelled=True) was already sent
         except Exception as error:
+            run.had_error = True
             logger.exception("The download stopped")
             failure = error_for(error, browser=run.udemy.config.browser, signed_in=True, folder=run.folder)
             if failure["id"] in ("blocked", "unexpected") and not self._online():
@@ -569,6 +861,51 @@ class Bridge:
         finally:
             keep_awake(False)
             run.finished.set()
+            summary = run.summary or {}
+            if run.had_error:
+                status = "failed"
+            elif summary.get("cancelled"):
+                status = "stopped"
+            elif summary.get("failed"):
+                status = "failed"
+            else:
+                status = "finished"
+            if run.course_id:
+                self._history.update(
+                    run.course_id,
+                    status=status,
+                    downloaded=summary.get("downloaded", 0),
+                    already_present=summary.get("already_present", 0),
+                    protected=summary.get("protected", 0),
+                    failed=len(summary.get("failed", [])),
+                    run_bytes=summary.get("run_bytes", sum(run.file_bytes.values())),
+                )
+            next_item: _QueuedRun | None = None
+            with self._lock:
+                if self._queue:
+                    next_item = self._queue.popleft()
+                    self._history.update(next_item.course_id, status="downloading")
+                    self._launch_run_locked(
+                        course_id=next_item.course_id,
+                        course_title=next_item.course_title,
+                        udemy=next_item.udemy,
+                        options=next_item.options,
+                        folder=next_item.folder,
+                        course_folder=next_item.course_folder,
+                        lectures=next_item.lectures,
+                        videos_wanted=next_item.videos_wanted,
+                    )
+            self._pump.put({"type": "courses_updated", "courses": self._history.list()})
+            if next_item is not None:
+                self._pump.put(
+                    {
+                        "type": "queue_started",
+                        "course_id": next_item.course_id,
+                        "title": next_item.course_title,
+                        "lectures": next_item.lectures,
+                        "folder": str(next_item.course_folder),
+                    }
+                )
             self._pump.flush()
 
     def _watch_connection(self, run: _Run) -> None:
@@ -591,44 +928,132 @@ class Bridge:
 
     def _on_event(self, run: _Run, event: Event) -> None:
         if isinstance(event, LectureStarted):
-            run.current = lecture_key(event.chapter_index, event.lecture_index)
-            self._pump.put({"type": "lecture_started", "key": run.current, "title": event.lecture_title})
+            key = lecture_key(event.chapter_index, event.lecture_index)
+            run.current = key
+            self._pump.put({"type": "lecture_started", "key": key, "title": event.lecture_title})
         elif isinstance(event, FileProgress):
-            if event.downloaded_bytes is not None:
-                run.file_bytes[event.label] = event.downloaded_bytes
+            key = event.lecture_key or run.current
+            with self._lock:
+                if event.downloaded_bytes is not None:
+                    run.file_bytes[f"{key}:{event.label}"] = event.downloaded_bytes
+                total_bytes = sum(run.file_bytes.values())
             self._pump.put(
                 {
                     "type": "progress",
-                    "key": run.current,
+                    "key": key,
                     "label": event.label,
                     "percent": event.percent,
                     "downloaded_bytes": event.downloaded_bytes,
                     "total_bytes": event.total_bytes,
                     "speed": event.speed,
                     "eta": event.eta,
-                    "run_bytes": sum(run.file_bytes.values()),
+                    "run_bytes": total_bytes,
+                }
+            )
+        elif isinstance(event, Activity):
+            key = event.lecture_key or run.current
+            self._pump.put(
+                {
+                    "type": "activity",
+                    "key": key,
+                    "step": event.step,
+                    "message": event.message,
+                    "level": event.level,
                 }
             )
         elif isinstance(event, LectureFinished):
-            # lectures run one at a time, so this is the one LectureStarted named (titles can repeat across chapters)
-            key = run.current
+            key = event.lecture_key or run.current
             reason = lecture_reason(event.result, event.problems, videos_wanted=run.videos_wanted)
             if event.result == "failed":
-                run.failed.append({"key": key, "title": event.lecture_title, "reason": reason})
+                with self._lock:
+                    run.failed.append({"key": key, "title": event.lecture_title, "reason": reason})
             self._pump.put({"type": "lecture_finished", "key": key, "result": event.result, "reason": reason})
         elif isinstance(event, RunFinished):
-            self._pump.put(
-                {
-                    "type": "run_finished",
-                    "downloaded": event.downloaded,
-                    "already_present": event.already_present,
-                    "protected": len(event.skipped_protected),
-                    "failed": run.failed,
-                    "cancelled": event.cancelled,
-                    "folder": str(run.course_folder),
-                    "run_bytes": sum(run.file_bytes.values()),
-                }
-            )
+            with self._lock:
+                failed = list(run.failed)
+                total_bytes = sum(run.file_bytes.values())
+            summary = {
+                "downloaded": event.downloaded,
+                "already_present": event.already_present,
+                "protected": len(event.skipped_protected),
+                "failed": failed,
+                "cancelled": event.cancelled,
+                "folder": str(run.course_folder),
+                "run_bytes": total_bytes,
+            }
+            run.summary = summary
+            self._pump.put({"type": "run_finished", "course_id": run.course_id, **summary})
+
+    # --- courses, library, player & logs -----------------------------------------------------------------------
+
+    def get_courses(self) -> list[dict]:
+        return self._history.list()
+
+    def remove_course(self, course_id: str) -> dict:
+        with self._lock:
+            self._queue = deque(item for item in self._queue if item.course_id != course_id)
+        self._history.remove(course_id)
+        courses = self._history.list()
+        self._pump.put({"type": "courses_updated", "courses": courses})
+        return {"ok": True, "courses": courses}
+
+    def clear_history(self) -> dict:
+        active_ids = set()
+        with self._lock:
+            if self._downloading() and self._run:
+                active_ids.add(self._run.course_id)
+            for item in self._queue:
+                active_ids.add(item.course_id)
+        for entry in self._history.list():
+            if entry["id"] not in active_ids:
+                self._history.remove(entry["id"])
+        courses = self._history.list()
+        self._pump.put({"type": "courses_updated", "courses": courses})
+        return {"ok": True, "courses": courses}
+
+    def _allowed_media_roots(self) -> list[Path]:
+        roots: list[Path] = [Path(self._store.settings.to_json()["folder"])]
+        for entry in self._history.list():
+            folder = entry.get("folder")
+            if folder:
+                roots.append(Path(folder))
+        return roots
+
+    def get_library(self) -> list[dict]:
+        roots = self._allowed_media_roots()
+        self._media.set_roots(roots)
+        return scan_library(roots, self._history.list(), self._progress.all())
+
+    def save_watch_progress(
+        self,
+        course_id: str,
+        lecture_id: str,
+        position: float,
+        duration: float,
+        watched: bool | None = None,
+    ) -> dict:
+        progress = self._progress.save_progress(course_id, lecture_id, position, duration, watched=watched)
+        return {"ok": True, "progress": progress}
+
+    def get_media_url(self, path: str) -> dict:
+        roots = self._allowed_media_roots()
+        self._media.set_roots(roots)
+        target = Path(path)
+        if not self._media._is_allowed(target):
+            return {"ok": False, "error": {"id": "unexpected", "params": {}, "details": "file not in library"}}
+        return {"ok": True, "url": self._media.url_for(target)}
+
+    def get_logs(self) -> list[dict]:
+        return self._log.entries()
+
+    def clear_logs(self) -> None:
+        self._log.clear()
+
+    def copy_logs(self) -> dict:
+        lines = [f"[{entry['timestamp']}] [{entry['level']}] {entry['message']}" for entry in self._log.entries()]
+        text = "\n".join(lines) or f"{APP_NAME} {VERSION}\nLog file: {self._log.path}"
+        self._ui.copy(text)
+        return {"text": text}
 
     # --- about and details -------------------------------------------------------------------------------------
 
@@ -675,6 +1100,7 @@ class Bridge:
     def _close(self) -> None:
         if run := self._run:
             run.control.cancel()
+        self._media.stop()
         self._log.close()
 
 

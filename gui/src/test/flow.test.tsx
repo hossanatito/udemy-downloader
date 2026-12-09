@@ -16,12 +16,12 @@ async function signIn() {
   fireEvent.click(await screen.findByRole("button", { name: "Check" }));
   await screen.findByText("Signed in as Maren Okafor");
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-  await screen.findByRole("heading", { name: "Course", level: 1 });
+  await screen.findByRole("heading", { name: "Your courses", level: 1 });
 }
 
 async function loadCourse() {
   fireEvent.change(screen.getByLabelText("Course link"), { target: { value: LINK } });
-  await screen.findByRole("heading", { name: "Watercolour from the First Wash" }, LONG);
+  await screen.findByRole("heading", { name: "Watercolour from the First Wash", level: 2 }, LONG);
 }
 
 describe("the app", () => {
@@ -33,7 +33,7 @@ describe("the app", () => {
     expect((screen.getByRole("radio", { name: /Brave/ }) as HTMLInputElement).disabled).toBe(true);
 
     await signIn();
-    expect(screen.getByText("Paste a course link to see its chapters.")).toBeTruthy();
+    expect(screen.getByText("No courses yet")).toBeTruthy();
     await loadCourse();
     expect(screen.getByText("6 chapters, 48 lectures")).toBeTruthy();
     expect(screen.getByText("2 lectures are protected and can't be saved. They'll be skipped.")).toBeTruthy();
@@ -58,7 +58,7 @@ describe("the app", () => {
     await loadCourse();
     fireEvent.click(screen.getByRole("button", { name: "Select none" }));
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
-    expect(screen.getByText("Choose at least one chapter.")).toBeTruthy();
+    expect(screen.getByText("Choose at least one lecture.")).toBeTruthy();
 
     // chapter 2 has a lecture that fails once and one that is protected
     fireEvent.click(screen.getByRole("checkbox", { name: "2. Flat and graded washes" }));
@@ -131,29 +131,37 @@ describe("the app", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("opens Settings and About, changes the theme, and closes with Escape", async () => {
+  it("opens Settings, About, Library, and Activity log from the sidebar", async () => {
     open();
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     fireEvent.click(await screen.findByRole("radio", { name: "Dark" }));
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
-    fireEvent.click(screen.getByRole("button", { name: "About" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /About/ })[0]);
     expect(await screen.findByText("aria2 1.37.0, GPL v2 or later licence")).toBeTruthy();
     expect(screen.getByText("YouDemall Offline isn't made by or connected with Udemy.")).toBeTruthy();
-    // Escape steps back from About -> Settings -> Sign in
+    // Escape steps back from About -> Settings
     fireEvent.keyDown(window, { key: "Escape" });
     await screen.findByRole("heading", { name: "Settings", level: 1 });
-    fireEvent.keyDown(window, { key: "Escape" });
-    await screen.findByRole("heading", { name: "Sign in", level: 1 });
+
+    // Switch to Library tab
+    fireEvent.click(screen.getByRole("button", { name: "Library" }));
+    await screen.findByRole("heading", { name: "Library", level: 1 });
+
+    // Switch to Activity log tab and copy logs
+    fireEvent.click(screen.getByRole("button", { name: "Activity log" }));
+    await screen.findByRole("heading", { name: "Activity log", level: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Copy logs" }));
+    await screen.findByText("Copied");
   });
 
-  it("starts on Course when a remembered browser sign-in still passes", async () => {
+  it("starts on Courses dashboard when a remembered browser sign-in still passes", async () => {
     history.replaceState(null, "", "/?speed=1000");
     const mock = createMockBridge();
     await mock.save_settings({ browser: "firefox" });
     window.pywebview = { api: mock };
     try {
       render(<App />);
-      await screen.findByRole("heading", { name: "Course", level: 1 }, LONG);
+      await screen.findByRole("heading", { name: "Your courses", level: 1 }, LONG);
     } finally {
       delete window.pywebview;
     }

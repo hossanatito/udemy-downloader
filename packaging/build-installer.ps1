@@ -5,7 +5,7 @@
 param(
     [Parameter(Mandatory)] [string] $Dist,
     [Parameter(Mandatory)] [string] $Out,
-    [string] $Version = "1.4.3",
+    [string] $Version = "1.5.0",
     [switch] $SkipBootstrapper
 )
 $ErrorActionPreference = "Stop"

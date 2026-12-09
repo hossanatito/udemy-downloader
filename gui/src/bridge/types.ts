@@ -3,6 +3,8 @@
 
 export type Quality = "best" | "1080" | "720" | "480";
 export type Theme = "system" | "light" | "dark";
+export type H265Encoder = "auto" | "libx265" | "nvenc" | "qsv" | "amf";
+export type H265Preset = "ultrafast" | "superfast" | "veryfast" | "faster" | "fast" | "medium" | "slow";
 
 export type Settings = {
   browser: string | null;
@@ -15,14 +17,87 @@ export type Settings = {
   save_files: boolean;
   save_quizzes: boolean;
   h265: boolean;
+  h265_encoder: H265Encoder;
+  h265_crf: number;
+  h265_preset: H265Preset;
   parallel: number;
+  parallel_lectures: number;
   numbering: boolean;
+  keep_vtt: boolean;
+  id_as_course_name: boolean;
   theme: Theme;
 };
 
 export type Browser = { id: string; name: string; installed: boolean; recommended: boolean };
 
-export type AppState = { version: string; settings: Settings; browsers: Browser[]; system_language: string };
+export type CourseStatus = "ready" | "queued" | "downloading" | "finished" | "stopped" | "failed";
+
+export type CourseHistory = {
+  id: string;
+  url: string;
+  title: string;
+  image: string | null;
+  folder: string;
+  status: CourseStatus;
+  total_lectures: number;
+  downloaded: number;
+  already_present: number;
+  protected: number;
+  failed: number;
+  run_bytes: number;
+  added_at: number;
+  updated_at: number;
+  last_options?: DownloadOptions | null;
+};
+
+export type LibraryCaption = { lang: string; label: string; path: string };
+export type LibraryLecture = {
+  id: string;
+  title: string;
+  path: string;
+  size_bytes: number;
+  captions: LibraryCaption[];
+};
+export type LibraryChapter = { index: number; title: string; lectures: LibraryLecture[] };
+export type LibraryCourse = {
+  id: string;
+  title: string;
+  url: string;
+  image: string | null;
+  folder: string;
+  chapters: LibraryChapter[];
+  lecture_count: number;
+  watched_count: number;
+  total_bytes: number;
+  last_lecture: string | null;
+  last_watched_at: number;
+  watched: string[];
+  positions: Record<string, { position: number; duration: number }>;
+  updated_at: number;
+};
+
+export type WatchProgress = {
+  last_lecture: string | null;
+  last_watched_at: number;
+  positions: Record<string, { position: number; duration: number }>;
+  watched: string[];
+};
+
+export type LogEntry = {
+  id: number;
+  timestamp: string;
+  level: string;
+  logger: string;
+  message: string;
+};
+
+export type AppState = {
+  version: string;
+  settings: Settings;
+  browsers: Browser[];
+  system_language: string;
+  courses?: CourseHistory[];
+};
 
 // an id from docs/gui/errors.md, the values its text needs, and the technical details for "Copy details"
 export type BridgeError = { id: string; params: Record<string, string>; details: string };
@@ -33,6 +108,7 @@ export type Failed = { ok: false; error: BridgeError };
 export type CourseLecture = { key: string; title: string; kind: string; protected: boolean };
 export type CourseChapter = { index: number; title: string; lectures: CourseLecture[] };
 export type Course = {
+  id?: string;
   title: string;
   url: string;
   image: string | null;
@@ -44,7 +120,9 @@ export type Course = {
 };
 
 export type DownloadOptions = {
-  chapters: number[];
+  course_id?: string;
+  chapters?: number[];
+  lectures?: string[];
   folder: string;
   quality: Quality;
   caption_language: string | null;
@@ -53,13 +131,25 @@ export type DownloadOptions = {
   save_files: boolean;
   save_quizzes: boolean;
   h265: boolean;
+  h265_encoder?: H265Encoder;
+  h265_crf?: number;
+  h265_preset?: H265Preset;
   parallel: number;
+  parallel_lectures?: number;
   numbering: boolean;
+  keep_vtt?: boolean;
+  id_as_course_name?: boolean;
 };
 
 export type PlannedLecture = { key: string; chapter: string; chapter_index: number; title: string; protected: boolean };
 
 export type LectureResult = "downloaded" | "already_present" | "skipped" | "skipped_protected" | "failed" | "cancelled";
+
+export type ActivityStep = "video" | "captions" | "files" | "encoding" | "warning";
+
+export type StartDownloadResult =
+  | { ok: true; queued?: boolean; course_id?: string; lectures: PlannedLecture[]; folder: string }
+  | Failed;
 
 export type BridgeEvent =
   | { type: "lecture_started"; key: string; title: string }
@@ -74,9 +164,17 @@ export type BridgeEvent =
       eta: number | null;
       run_bytes: number;
     }
+  | {
+      type: "activity";
+      key: string | null;
+      step: ActivityStep;
+      message: string;
+      level: "info" | "warning" | "error";
+    }
   | { type: "lecture_finished"; key: string | null; result: LectureResult; reason: Reason | null }
   | {
       type: "run_finished";
+      course_id?: string;
       downloaded: number;
       already_present: number;
       protected: number;
@@ -87,7 +185,10 @@ export type BridgeEvent =
     }
   | { type: "run_error"; error: BridgeError }
   | { type: "paused"; paused: boolean }
-  | { type: "connection"; online: boolean };
+  | { type: "connection"; online: boolean }
+  | { type: "courses_updated"; courses: CourseHistory[] }
+  | { type: "queue_started"; course_id: string; title: string; lectures: PlannedLecture[]; folder: string }
+  | { type: "log"; entry: LogEntry };
 
 export type About = {
   version: string;
@@ -113,15 +214,31 @@ export interface Bridge {
   choose_cookies_file(): Promise<string | null>;
   check_sign_in(browser: string, cookies_file?: string | null): Promise<{ ok: true; name: string } | Failed>;
   load_course(url: string): Promise<{ ok: true; course: Course } | Failed>;
+  get_course_details?(course_id: string): Promise<{ ok: true; course: Course } | Failed>;
   choose_folder(): Promise<{ folder: string; free: number | null } | null>;
   free_space(folder: string): Promise<{ free: number | null }>;
-  start_download(options: DownloadOptions): Promise<{ ok: true; lectures: PlannedLecture[]; folder: string } | Failed>;
-  retry_failed(): Promise<{ ok: true; lectures: PlannedLecture[]; folder: string } | Failed>;
+  start_download(options: DownloadOptions): Promise<StartDownloadResult>;
+  retry_failed(): Promise<StartDownloadResult>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   cancel(): Promise<void>;
   is_downloading(): Promise<boolean>;
   open_folder(path?: string | null): Promise<void>;
+  get_courses?(): Promise<CourseHistory[]>;
+  remove_course?(course_id: string): Promise<{ ok: true; courses: CourseHistory[] }>;
+  clear_history?(): Promise<{ ok: true; courses: CourseHistory[] }>;
+  get_library?(): Promise<LibraryCourse[]>;
+  save_watch_progress?(
+    course_id: string,
+    lecture_id: string,
+    position: number,
+    duration: number,
+    watched?: boolean | null,
+  ): Promise<{ ok: true; progress: WatchProgress }>;
+  get_media_url?(path: string): Promise<{ ok: true; url: string } | Failed>;
+  get_logs?(): Promise<LogEntry[]>;
+  clear_logs?(): Promise<void>;
+  copy_logs?(): Promise<{ text: string }>;
   about(): Promise<About>;
   open_licence(file_name: string): Promise<void>;
   open_url(url: string): Promise<void>;

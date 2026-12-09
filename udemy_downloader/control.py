@@ -7,6 +7,7 @@ download and doesn't leak into other threads.
 """
 
 import contextlib
+import dataclasses
 import logging
 import os
 import signal
@@ -32,18 +33,18 @@ class RunControl:
         self._cancelled = threading.Event()
         self._resumed = threading.Event()
         self._resumed.set()
-        self._process: subprocess.Popen | None = None
+        self._processes: set[subprocess.Popen] = set()
 
     # --- called from the user interface ------------------------------------------------------------------------
 
     def cancel(self) -> None:
-        """Stop the run: the running tool is ended, its partial file is kept so the next run can continue it."""
+        """Stop the run: all running tools are ended, their partial files kept so the next run can continue them."""
         with self._lock:
             self._cancelled.set()
-            process = self._process
+            processes = list(self._processes)
         # a paused run is waiting to start its next file, let it see that it has to stop
         self._resumed.set()
-        if process is not None:
+        for process in processes:
             terminate_process_tree(process)
 
     def pause(self) -> None:
@@ -65,6 +66,9 @@ class RunControl:
 
     def emit(self, event: Event) -> None:
         try:
+            key = _lecture_key.get()
+            if key is not None and hasattr(event, "lecture_key") and getattr(event, "lecture_key") is None:
+                event = dataclasses.replace(event, lecture_key=key)
             self.on_event(event)
         except Exception:
             # a broken progress display mustn't break the download
@@ -79,23 +83,31 @@ class RunControl:
     def attach(self, process: subprocess.Popen) -> None:
         """Remember the running tool so cancel() can end it."""
         with self._lock:
-            self._process = process
+            self._processes.add(process)
             cancelled = self.cancelled
         if cancelled:
             # cancel() came between starting the tool and this call
             terminate_process_tree(process)
 
-    def detach(self) -> None:
+    def detach(self, process: subprocess.Popen | None = None) -> None:
         with self._lock:
-            self._process = None
+            if process is None:
+                self._processes.clear()
+            else:
+                self._processes.discard(process)
 
 
 _current: ContextVar[RunControl | None] = ContextVar("udemy_downloader_run_control", default=None)
+_lecture_key: ContextVar[str | None] = ContextVar("udemy_downloader_lecture_key", default=None)
 
 
 def current_control() -> RunControl:
     """The control of the run on this thread, or one that never stops or pauses outside a run."""
     return _current.get() or RunControl()
+
+
+def current_lecture_key() -> str | None:
+    return _lecture_key.get()
 
 
 @contextlib.contextmanager
@@ -105,6 +117,15 @@ def use_control(control: RunControl) -> Iterator[RunControl]:
         yield control
     finally:
         _current.reset(token)
+
+
+@contextlib.contextmanager
+def use_lecture_key(key: str | None) -> Iterator[str | None]:
+    token = _lecture_key.set(key)
+    try:
+        yield key
+    finally:
+        _lecture_key.reset(token)
 
 
 def _child_pids(pid: int) -> list[int]:

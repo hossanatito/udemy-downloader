@@ -13,6 +13,7 @@ from pywidevine.pssh import PSSH
 from udemy_downloader.constants import LOGGER_NAME
 from udemy_downloader.control import CANCELLED_MESSAGE, NO_WINDOW, current_control
 from udemy_downloader.errors import Cancelled
+from udemy_downloader.events import Activity
 from udemy_downloader.progress import Aria2Watcher, parse_progress
 
 # a child of the application logger, so subprocess output reaches its console and file handlers
@@ -246,6 +247,7 @@ _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 _SUBPROCESS_WARN = re.compile(r"(?:^|\s)(?:ERROR:|WARNING:|Got error:|Retrying\b)", re.IGNORECASE)
+_SUBPROCESS_NOTICE = re.compile(r"(?:^|\s)(?:ERROR:|Got error:|Retrying\b)", re.IGNORECASE)
 
 
 # from https://stackoverflow.com/a/21978778/9785713
@@ -268,6 +270,9 @@ def log_subprocess_output(prefix: str, pipe: IO[bytes], label: str | None = None
         lines.append(text)
         if text and _SUBPROCESS_WARN.search(text):
             logger.warning("[%s] %s", prefix, text)
+            if _SUBPROCESS_NOTICE.search(text):
+                level = "error" if "ERROR:" in text else "warning"
+                control.emit(Activity(step="warning", message=text, level=level))
         else:
             logger.debug("[%s]: %r", prefix, text)
     return lines
@@ -298,7 +303,7 @@ def run_logged(args, prefix: str, label: str | None = None, env: dict[str, str] 
         lines = log_subprocess_output(prefix, process.stdout, label)
         ret_code = process.wait()
     finally:
-        control.detach()
+        control.detach(process)
     if control.cancelled:
         if lines:
             logger.info("[%s] cancelled, last lines of output:\n%s", prefix, "\n".join(lines[-15:]))
@@ -383,7 +388,9 @@ def download_aria(url, file_dir, filename, *, aria2c: str = "aria2c"):
         # which is rewritten every second
         "--show-console-readout=false",
         "--auto-save-interval=1",
-        "--disable-ipv6",
+        "--connect-timeout=20",
+        "--timeout=30",
+        "--max-tries=2",
         "--follow-torrent=false",
     ]
     control = current_control()

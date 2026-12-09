@@ -1,12 +1,15 @@
-// The app's state: which step is showing, what the bridge told us, and the download list. Every change goes
-// through reduce(), including the events Python pushes with window.__youdemall.receive().
+// The app's state: which tab/view is showing, what the bridge told us, persistent course history,
+// library, live logs, and active download progress. Every change goes through reduce().
 
 import type {
   AppState,
   BridgeError,
   BridgeEvent,
   Course,
+  CourseHistory,
   LectureResult,
+  LibraryCourse,
+  LogEntry,
   PlannedLecture,
   Reason,
   Settings,
@@ -16,6 +19,7 @@ import type {
 export const STEPS = ["sign_in", "course", "download", "done"] as const;
 export type Step = (typeof STEPS)[number];
 export type View = "steps" | "settings" | "about";
+export type Tab = "courses" | "library" | "settings" | "activity" | "about";
 
 export type LectureStatus =
   | "waiting"
@@ -27,32 +31,51 @@ export type LectureStatus =
   | "failed"
   | "stopped";
 
+export type LecturePhase = "video" | "captions" | "files" | "encoding";
+
 export type LectureRow = PlannedLecture & {
   status: LectureStatus;
   reason: Reason | null;
   percent: number | null;
   speed: number | null;
+  phase: LecturePhase | null;
+};
+
+export type DownloadNotice = {
+  id: number;
+  key: string | null;
+  title: string | null;
+  message: string;
+  level: "warning" | "error";
 };
 
 export type RunFinished = Extract<BridgeEvent, { type: "run_finished" }>;
 
 export type Download = {
+  courseId: string | null;
+  courseTitle: string | null;
   lectures: LectureRow[];
   folder: string;
   current: string | null;
   runBytes: number;
   paused: boolean;
   error: BridgeError | null;
+  notices: DownloadNotice[];
   startedAt: number;
 };
 
 export type State = {
   app: AppState | null;
   settings: Settings | null;
+  tab: Tab;
   view: View;
   step: Step;
   signedInAs: string | null;
   course: Course | null;
+  courses: CourseHistory[];
+  library: LibraryCourse[];
+  playerCourseId: string | null;
+  logs: LogEntry[];
   download: Download | null;
   result: RunFinished | null;
   online: boolean;
@@ -63,10 +86,15 @@ export type State = {
 export const initialState: State = {
   app: null,
   settings: null,
+  tab: "courses",
   view: "steps",
   step: "sign_in",
   signedInAs: null,
   course: null,
+  courses: [],
+  library: [],
+  playerCourseId: null,
+  logs: [],
   download: null,
   result: null,
   online: true,
@@ -77,11 +105,26 @@ export const initialState: State = {
 export type Action =
   | { type: "loaded"; app: AppState }
   | { type: "settings"; settings: Settings }
+  | { type: "tab"; tab: Tab }
   | { type: "view"; view: View }
   | { type: "step"; step: Step }
   | { type: "signed_in"; name: string }
+  | { type: "signed_out" }
   | { type: "course"; course: Course | null }
-  | { type: "started"; lectures: PlannedLecture[]; folder: string; at: number }
+  | { type: "courses"; courses: CourseHistory[] }
+  | { type: "library"; library: LibraryCourse[] }
+  | { type: "open_player"; courseId: string | null }
+  | { type: "logs"; logs: LogEntry[] }
+  | { type: "clear_logs" }
+  | {
+      type: "started";
+      lectures: PlannedLecture[];
+      folder: string;
+      at: number;
+      courseId?: string | null;
+      courseTitle?: string | null;
+      stayOnDashboard?: boolean;
+    }
   | { type: "events"; events: BridgeEvent[] }
   | { type: "update"; update: UpdateInfo | null }
   | { type: "close_asked"; asked: boolean };
@@ -108,8 +151,48 @@ function updateLecture(download: Download, key: string | null, change: Partial<L
   };
 }
 
+let noticeCounter = 0;
+
+function makeDownload(
+  lectures: PlannedLecture[],
+  folder: string,
+  at: number,
+  courseId: string | null = null,
+  courseTitle: string | null = null,
+): Download {
+  return {
+    courseId,
+    courseTitle,
+    lectures: lectures.map((lecture) => ({
+      ...lecture,
+      status: "waiting",
+      reason: null,
+      percent: null,
+      speed: null,
+      phase: null,
+    })),
+    folder,
+    current: null,
+    runBytes: 0,
+    paused: false,
+    error: null,
+    notices: [],
+    startedAt: at,
+  };
+}
+
 function applyEvent(state: State, event: BridgeEvent): State {
   if (event.type === "connection") return { ...state, online: event.online };
+  if (event.type === "courses_updated") return { ...state, courses: event.courses };
+  if (event.type === "log") {
+    const logs = [...state.logs, event.entry].slice(-500);
+    return { ...state, logs };
+  }
+  if (event.type === "queue_started") {
+    const download = makeDownload(event.lectures, event.folder, Date.now(), event.course_id, event.title);
+    const step = state.tab === "courses" && state.step === "done" ? "download" : state.step;
+    return { ...state, download, result: null, step };
+  }
   if (event.type === "run_finished") {
     // a lecture still marked as running when the run ends was stopped by Cancel
     const download = state.download && {
@@ -117,10 +200,20 @@ function applyEvent(state: State, event: BridgeEvent): State {
       current: null,
       runBytes: event.run_bytes,
       lectures: state.download.lectures.map((lecture) =>
-        lecture.status === "downloading" ? { ...lecture, status: "stopped" as const, speed: null } : lecture,
+        lecture.status === "downloading"
+          ? { ...lecture, status: "stopped" as const, speed: null, phase: null }
+          : lecture,
       ),
     };
-    return { ...state, download, result: event, step: "done", view: "steps", online: true };
+    const watchingDownload = state.tab === "courses" && state.step === "download";
+    return {
+      ...state,
+      download,
+      result: event,
+      step: watchingDownload ? "done" : state.step,
+      view: watchingDownload ? "steps" : state.view,
+      online: true,
+    };
   }
   const download = state.download;
   if (!download) return state;
@@ -129,13 +222,30 @@ function applyEvent(state: State, event: BridgeEvent): State {
       return {
         ...state,
         download: {
-          ...updateLecture(download, event.key, { status: "downloading", percent: null }),
+          ...updateLecture(download, event.key, { status: "downloading", percent: null, phase: "video" }),
           current: event.key,
         },
       };
     case "progress": {
       const next = updateLecture(download, event.key, { percent: event.percent, speed: event.speed });
       return { ...state, download: { ...next, runBytes: event.run_bytes } };
+    }
+    case "activity": {
+      if (event.step === "warning") {
+        if (!event.message) return state;
+        const lecture = download.lectures.find((item) => item.key === event.key);
+        const notice: DownloadNotice = {
+          id: ++noticeCounter,
+          key: event.key,
+          title: lecture?.title ?? null,
+          message: event.message,
+          level: event.level === "error" ? "error" : "warning",
+        };
+        const notices = [...download.notices, notice].slice(-20);
+        return { ...state, download: { ...download, notices } };
+      }
+      const next = updateLecture(download, event.key, { phase: event.step, speed: null });
+      return { ...state, download: next };
     }
     case "lecture_finished": {
       const status = STATUS[event.result];
@@ -144,6 +254,7 @@ function applyEvent(state: State, event: BridgeEvent): State {
         reason: event.reason,
         percent: status === "done" ? 100 : null,
         speed: null,
+        phase: null,
       });
       return { ...state, download: { ...next, current: next.current === event.key ? null : next.current } };
     }
@@ -157,38 +268,59 @@ function applyEvent(state: State, event: BridgeEvent): State {
 export function reduce(state: State, action: Action): State {
   switch (action.type) {
     case "loaded":
-      return { ...state, app: action.app, settings: action.app.settings };
+      return {
+        ...state,
+        app: action.app,
+        settings: action.app.settings,
+        courses: action.app.courses ?? state.courses,
+      };
     case "settings":
       return { ...state, settings: action.settings };
+    case "tab":
+      return {
+        ...state,
+        tab: action.tab,
+        view: action.tab === "settings" ? "settings" : action.tab === "about" ? "about" : "steps",
+        playerCourseId: action.tab === "library" ? state.playerCourseId : null,
+      };
     case "view":
-      return { ...state, view: action.view };
+      return {
+        ...state,
+        view: action.view,
+        tab: action.view === "settings" ? "settings" : action.view === "about" ? "about" : "courses",
+      };
     case "step":
-      return { ...state, step: action.step, view: "steps" };
+      return { ...state, step: action.step, view: "steps", tab: "courses" };
     case "signed_in":
       return { ...state, signedInAs: action.name };
+    case "signed_out":
+      return { ...state, signedInAs: null, step: "sign_in", tab: "courses", view: "steps" };
     case "course":
       return { ...state, course: action.course };
+    case "courses":
+      return { ...state, courses: action.courses };
+    case "library":
+      return { ...state, library: action.library };
+    case "open_player":
+      return { ...state, tab: "library", view: "steps", playerCourseId: action.courseId };
+    case "logs":
+      return { ...state, logs: action.logs };
+    case "clear_logs":
+      return { ...state, logs: [] };
     case "started":
       return {
         ...state,
-        step: "download",
+        tab: "courses",
         view: "steps",
+        step: action.stayOnDashboard ? "course" : "download",
         result: null,
-        download: {
-          lectures: action.lectures.map((lecture) => ({
-            ...lecture,
-            status: "waiting",
-            reason: null,
-            percent: null,
-            speed: null,
-          })),
-          folder: action.folder,
-          current: null,
-          runBytes: 0,
-          paused: false,
-          error: null,
-          startedAt: action.at,
-        },
+        download: makeDownload(
+          action.lectures,
+          action.folder,
+          action.at,
+          action.courseId ?? state.course?.id ?? null,
+          action.courseTitle ?? state.course?.title ?? null,
+        ),
       };
     case "events":
       return action.events.reduce(applyEvent, state);

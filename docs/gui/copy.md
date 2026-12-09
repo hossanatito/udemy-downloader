@@ -66,6 +66,8 @@ document can't drift from them.
 | course.chapter_row | {number}. {title} | | |
 | course.chapter_lectures | {count} lectures | | |
 | course.chapter_lectures_one | 1 lecture | | When a chapter has one. |
+| course.chapter_selected | {selected} of {total} | | When only some lectures in a chapter are ticked. |
+| course.lecture_protected | Protected | | Badge on a protected lecture inside a chapter. |
 | course.protected_note | {count} lectures are protected and can't be saved. They'll be skipped. | | Only when the course has some. |
 | course.protected_note_one | 1 lecture is protected and can't be saved. It'll be skipped. | | When it has one. |
 | course.save_label | What to save | | |
@@ -89,7 +91,7 @@ document can't drift from them.
 | course.parallel_help | More is faster on a fast connection. | | |
 | course.numbering | Number lectures across chapters | | |
 | course.download | Download | B | The main action. |
-| course.nothing_selected | Choose at least one chapter. | | Inline, below the chapter list, when none is ticked. |
+| course.nothing_selected | Choose at least one lecture. | | Inline, below the chapter list, when none is ticked. |
 
 ## 3. Download
 
@@ -103,11 +105,16 @@ document can't drift from them.
 | download.speed | {speed}/s | | Mono. |
 | download.status_waiting | Waiting | | |
 | download.status_downloading | Downloading | | |
+| download.status_captions | Saving captions... | | While captions are downloading after the video. |
+| download.status_files | Saving files... | | While course files are downloading after the video. |
+| download.status_encoding | Making video smaller... | | While re-encoding to H.265. |
 | download.status_done | Done | | |
 | download.status_already | Already saved | | |
 | download.status_protected | Protected, can't be saved | | |
 | download.status_failed | Failed | | Followed by the reason from errors.md. |
 | download.status_stopped | Stopped | | The lecture that was running when Cancel was pressed. |
+| download.notices_title | Background activity | | Shown when retries or warnings happen during a download. |
+| download.notices_logs | Open log folder | B | |
 | download.pause | Pause | B | |
 | download.resume | Resume | B | Replaces Pause while paused. |
 | download.cancel | Cancel | B | |
@@ -163,6 +170,7 @@ document can't drift from them.
 | Key | Text | Kind | Notes |
 | --- | ---- | ---- | ----- |
 | settings.title | Settings | | |
+| settings.subtitle | Changes apply right away and are saved automatically. | | |
 | settings.theme | Theme | | |
 | settings.theme_system | Same as Windows | | |
 | settings.theme_light | Light | | |
@@ -171,6 +179,107 @@ document can't drift from them.
 | settings.quality | Default video quality | | |
 | settings.reset | Reset to defaults | B | |
 | settings.close | Back | B | Same intent as nav.back: settings save as they change. |
+| settings.section_signin | Sign in | | |
+| settings.section_signin_desc | Connect your browser or a saved session file so the app can look up your courses. | | |
+| settings.section_saving | Saving | | |
+| settings.section_saving_desc | Choose where courses go and what extra material gets saved alongside videos. | | |
+| settings.section_video | Video and speed | | |
+| settings.section_video_desc | Balance file size, picture quality, and download speed. | | |
+| settings.section_appearance | Appearance | | |
+| settings.section_appearance_desc | Match your system look or pick light or dark mode. | | |
+| settings.keep_vtt | Keep original VTT | | |
+| settings.keep_vtt_help | Keep original subtitle files alongside converted SRT captions. | | |
+| settings.id_folder | Use course ID | | |
+| settings.id_folder_help | Name the course folder after its numeric ID instead of its title. | | |
+| settings.encoder_label | Video encoder | | |
+| settings.encoder_auto | Automatic | | |
+| settings.encoder_cpu | Software (CPU) | | |
+| settings.encoder_nvenc | NVIDIA (NVENC) | | |
+| settings.encoder_qsv | Intel (Quick Sync) | | |
+| settings.encoder_amf | AMD (AMF) | | |
+| settings.crf_label | Compression level | | |
+| settings.crf_help | Lower means sharper picture and larger files (18 to 35). | | |
+| settings.preset_label | Encoding speed | | |
+| settings.parallel_lectures | Lectures at once | | |
+| settings.parallel_lectures_help | Download multiple lectures simultaneously (1 to 4). | | |
+| settings.test_signin | Test sign in | B | |
+
+## Navigation and Dashboard
+
+| Key | Text | Kind | Notes |
+| --- | ---- | ---- | ----- |
+| nav.courses | Courses | B | Sidebar tab. |
+| nav.library | Library | B | Sidebar tab. |
+| nav.activity | Activity log | B | Sidebar footer tab. |
+| dash.title | Your courses | | |
+| dash.subtitle | Paste a Udemy course link to inspect its chapters and save it offline. | | |
+| dash.paste_placeholder | Paste a Udemy course link... | | |
+| dash.lookup | Look up | B | |
+| dash.stat_courses | Courses | | |
+| dash.stat_downloading | Downloading | | |
+| dash.stat_finished | Finished | | |
+| dash.stat_lectures | Lectures saved | | |
+| dash.search_placeholder | Search courses... | | |
+| dash.filter_all | All | B | |
+| dash.filter_downloading | Downloading | B | |
+| dash.filter_finished | Finished | B | |
+| dash.filter_failed | Failed | B | |
+| dash.sort_newest | Newest first | | |
+| dash.sort_oldest | Oldest first | | |
+| dash.sort_title | Title A to Z | | |
+| dash.status_ready | Ready | | |
+| dash.status_queued | Queued | | |
+| dash.status_downloading | Downloading | | |
+| dash.status_finished | Finished | | |
+| dash.status_stopped | Stopped | | |
+| dash.status_failed | Needs attention | | |
+| dash.chapters | Chapters | B | |
+| dash.download_all | Download all | B | |
+| dash.watch | Watch | B | |
+| dash.details | View progress | B | |
+| dash.remove | Remove | B | |
+| dash.clear_history | Clear finished | B | |
+| dash.empty_title | No courses yet | | |
+| dash.empty_body | Paste a Udemy course link above to preview chapters and start saving lectures offline. | | |
+| dash.queued_notice | Added to the download queue. It will start automatically next. | | |
+| dash.back_courses | Back to courses | B | |
+
+## Library and Player
+
+| Key | Text | Kind | Notes |
+| --- | ---- | ---- | ----- |
+| library.title | Library | | |
+| library.subtitle | Watch your saved courses offline right inside the app. | | |
+| library.search_placeholder | Search library... | | |
+| library.refresh | Refresh | B | |
+| library.continue | Continue watching | | |
+| library.resume | Resume | B | |
+| library.watched_progress | {watched} of {total} watched | | |
+| library.empty_title | Your library is empty | | |
+| library.empty_body | Download a course from the Courses tab and it will appear here ready to watch offline. | | |
+| library.go_courses | Go to courses | B | |
+| player.back | Back to library | B | |
+| player.lectures | Lectures | | |
+| player.mark_watched | Mark watched | B | |
+| player.watched | Watched | B | |
+| player.previous | Previous | B | |
+| player.next | Next | B | |
+| player.captions_off | Captions off | | |
+| player.shortcuts | Space play/pause, arrows seek, F fullscreen, N next | | |
+
+## Activity Log
+
+| Key | Text | Kind | Notes |
+| --- | ---- | ---- | ----- |
+| activity.title | Activity log | | |
+| activity.subtitle | Live events, retries, and errors from background downloads. | | |
+| activity.filter_all | All | B | |
+| activity.filter_warnings | Warnings | B | |
+| activity.filter_errors | Errors | B | |
+| activity.search_placeholder | Filter log messages... | | |
+| activity.copy | Copy logs | B | |
+| activity.clear | Clear | B | |
+| activity.empty | No log entries match this filter yet. | | |
 
 ## About
 

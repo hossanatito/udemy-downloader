@@ -111,7 +111,7 @@ def wait_for(ui, event_type, timeout=10):
     return next(event for event in ui.events if event["type"] == event_type)
 
 
-OPTIONS = {"chapters": [1, 5], "save_captions": False, "save_files": False}
+OPTIONS = {"chapters": [1, 5], "save_captions": False, "save_files": False, "parallel_lectures": 1}
 
 
 # --- start up and sign in ---------------------------------------------------------------------------------------
@@ -289,6 +289,19 @@ def test_a_download_reports_each_lecture_and_the_summary(setup, tmp_path):
     assert not bridge.is_downloading()
 
 
+def test_selecting_individual_lectures_only_downloads_those(setup, tmp_path):
+    bridge, ui, _routes = setup
+    course = loaded(bridge)
+    first_key = course["chapters"][0]["lectures"][0]["key"]
+
+    started = bridge.start_download({**OPTIONS, "lectures": [first_key], "folder": str(tmp_path / "Videos")})
+    wait_for(ui, "run_finished")
+
+    assert started["ok"]
+    assert [lecture["key"] for lecture in started["lectures"]] == [first_key]
+    assert [event["key"] for event in ui.events if event["type"] == "lecture_started"] == [first_key]
+
+
 def test_the_computer_is_kept_awake_while_downloading(setup, tmp_path, monkeypatch):
     bridge, ui, _routes = setup
     calls = []
@@ -453,23 +466,86 @@ def test_progress_carries_the_lectures_key_and_the_bytes_saved(setup, tmp_path, 
     assert finished["run_bytes"] == 1000 * len(progress)
 
 
-def test_only_one_download_at_a_time(setup, tmp_path, monkeypatch):
+def test_queueing_a_second_download_runs_it_after_the_first(setup, tmp_path, monkeypatch):
     bridge, ui, _routes = setup
     loaded(bridge)
     release = threading.Event()
 
     def slow(self, lecture, path, chapter_dir, **kwargs):
         release.wait(5)
+        path.write_bytes(b"video")
         return True
 
     monkeypatch.setattr("udemy_downloader.downloader.MediaDownloader.download_lecture", slow)
-    bridge.start_download({**OPTIONS, "folder": str(tmp_path / "Videos")})
+    first = bridge.start_download({**OPTIONS, "folder": str(tmp_path / "Videos")})
+    assert first["ok"] is True and first["queued"] is False
 
-    assert bridge.start_download({**OPTIONS, "folder": str(tmp_path / "Videos")})["ok"] is False
-    assert bridge.load_course(EXAMPLE_COURSE_URL)["ok"] is False
-    bridge.cancel()
+    # Users can load and queue another course while one is downloading.
+    second_course = bridge.load_course(EXAMPLE_COURSE_URL)
+    assert second_course["ok"] is True
+    second = bridge.start_download({**OPTIONS, "folder": str(tmp_path / "Videos")})
+    assert second["ok"] is True and second["queued"] is True
+
     release.set()
-    wait_for(ui, "run_finished")
+    wait_for(ui, "queue_started")
+    deadline = time.monotonic() + 10
+    while ui.types().count("run_finished") < 2:
+        assert time.monotonic() < deadline, f"expected 2 run_finished events, got {ui.types()}"
+        time.sleep(0.01)
+
+
+def test_live_logs_capture_and_copy(setup):
+    bridge, ui, _routes = setup
+    entries = bridge.get_logs()
+    assert any("YouDemall Offline" in entry["message"] for entry in entries)
+
+    copied = bridge.copy_logs()
+    assert "YouDemall Offline" in copied["text"]
+    assert ui.copied[-1] == copied["text"]
+
+    bridge.clear_logs()
+    assert bridge.get_logs() == []
+
+
+def test_parallel_lectures_runs_multiple_lectures_concurrently(setup, tmp_path, monkeypatch):
+    bridge, ui, _routes = setup
+    loaded(bridge)
+    barrier = threading.Barrier(2, timeout=5)
+    concurrent_hits = []
+
+    def concurrent_download(self, lecture, path, chapter_dir, **kwargs):
+        concurrent_hits.append(lecture["id"])
+        # Both video lectures must arrive concurrently to pass the barrier.
+        barrier.wait()
+        path.write_bytes(b"video")
+        return True
+
+    monkeypatch.setattr("udemy_downloader.downloader.MediaDownloader.download_lecture", concurrent_download)
+    started = bridge.start_download({**OPTIONS, "parallel_lectures": 2, "folder": str(tmp_path / "Videos")})
+    assert started["ok"] is True
+    finished = wait_for(ui, "run_finished")
+    assert finished["failed"] == []
+    assert len(concurrent_hits) == 2
+
+
+def test_load_course_saves_ready_course_and_downloads_by_id(setup, tmp_path):
+    bridge, ui, _routes = setup
+    course = loaded(bridge)
+
+    saved = bridge.get_courses()
+    assert len(saved) == 1
+    assert saved[0]["id"] == course["id"]
+    assert saved[0]["status"] == "ready"
+
+    details = bridge.get_course_details(course["id"])
+    assert details["ok"] is True
+    assert details["course"]["title"] == course["title"]
+
+    # 1-click download by course_id without passing chapters defaults to all chapters.
+    started = bridge.start_download({"course_id": course["id"], "folder": str(tmp_path / "Videos")})
+    assert started["ok"] is True
+    finished = wait_for(ui, "run_finished")
+    assert finished["cancelled"] is False
 
 
 # --- about and details ------------------------------------------------------------------------------------------
