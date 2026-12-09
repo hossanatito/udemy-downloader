@@ -91,6 +91,11 @@ $place = Join-Path $env:RUNNER_TEMP "Kurs wideo ü 日本 é"
 New-Item -ItemType Directory -Force $place | Out-Null
 Copy-Item -Recurse -Force $Dist $place
 $exe = Join-Path $place "YouDemall Offline\YouDemall Offline.exe"
+# Simulate Mark of the Web on Python.Runtime.dll (as Windows Explorer adds when extracting a downloaded portable zip).
+$runtimeDll = Join-Path $place "YouDemall Offline\_internal\pythonnet\runtime\Python.Runtime.dll"
+if (Test-Path $runtimeDll) {
+    Set-Content -Path $runtimeDll -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+}
 foreach ($n in 1, 2) {
     $file = Join-Path $Out "self-test-$n.json"
     $run = Run-App $exe @("--self-test", $file)

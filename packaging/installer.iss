@@ -8,7 +8,7 @@
 ;   ISCC.exe /DAppVersion=0.1.0 /DDistDir="packaging\dist\YouDemall Offline" /DOutDir="release" packaging\installer.iss
 
 #ifndef AppVersion
-  #define AppVersion "1.4.1"
+  #define AppVersion "1.4.2"
 #endif
 #ifndef DistDir
   #define DistDir "dist\YouDemall Offline"

@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## Unreleased
 
+## 1.4.2 - 2026-12-09
+
+### Fixed
+
+-   Fixed portable Windows `.zip` startup failure (`Failed to resolve Python.Runtime.Loader.Initialize from ...Python.Runtime.dll`)
+    caused by Windows Mark of the Web (`Zone.Identifier`) on extracted DLLs: the bundle now ships
+    `YouDemall Offline.exe.config` with `<loadFromRemoteSources enabled="true" />` and clears `:Zone.Identifier`
+    from bundled binaries at startup before `pywebview` initializes `pythonnet`.
+
 ## 1.4.1 - 2026-12-09
 
 ### Added
