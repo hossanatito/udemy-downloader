@@ -1,0 +1,458 @@
+// A stand-in for the Python bridge that replays a made-up course, so the screens can be built and reviewed
+// without signing in. It follows the contract in types.ts and sends events the same way bridge.py does.
+//
+// Pick a situation with ?scenario= in the address:
+//   (none)          everything works; one lecture fails once, two are protected
+//   signed-out      the first sign in check says you're not signed in
+//   chrome-locked   reading the sign in from Chrome or Edge fails
+//   not-enrolled    loading a course says it isn't in your account
+//   blocked         loading a course says Udemy isn't answering
+//   offline         the connection drops for a few seconds in the middle of the download
+//   run-error       the download stops with an unexpected error
+//   empty-folder    choosing a folder is cancelled
+// ?speed=4 makes everything four times faster, ?step=course|download|done starts further in (see App.tsx).
+
+import type { About, AppState, Bridge, BridgeEvent, Course, DownloadOptions, PlannedLecture, Settings } from "./types";
+
+// read when the mock is created, so a test can set the address first
+let scenario = "";
+let speed = 1;
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms / speed));
+
+const CHAPTERS: [string, string[]][] = [
+  [
+    "Materials and setup",
+    ["Welcome", "Paper, weight and texture", "Brushes you need", "Pigments and palettes", "Setting up your desk"],
+  ],
+  [
+    "Flat and graded washes",
+    [
+      "Why washes matter",
+      "Loading the brush",
+      "A first flat wash",
+      "Mixing enough paint",
+      "Fixing streaks",
+      "Mixing a flat wash",
+      "Tilting the board",
+      "Graded wash in one pass",
+      "Variegated wash",
+    ],
+  ],
+  [
+    "Wet on wet",
+    [
+      "Reading the shine",
+      "Dropping in colour",
+      "Soft edges",
+      "Blooms on purpose",
+      "Timing practice",
+      "Controlling backruns",
+      "A misty landscape",
+      "Wet on wet review",
+    ],
+  ],
+  [
+    "Skies and water",
+    [
+      "Clear skies",
+      "Clouds with tissue",
+      "Sunset glazes",
+      "Still water",
+      "Reflections",
+      "Moving water",
+      "Rain",
+      "Snow scenes",
+      "Night skies",
+      "Storm study",
+      "Skies review",
+    ],
+  ],
+  [
+    "Botanical studies",
+    [
+      "Leaves in three values",
+      "Petals and veins",
+      "Stems and thorns",
+      "Layering greens",
+      "Whites without white",
+      "Roses",
+      "Tulips",
+      "Ferns",
+      "Bark",
+      "Botanical review",
+    ],
+  ],
+  [
+    "Finishing a painting",
+    ["Fixing hard edges", "Washes on toned paper", "Lifting colour", "Final details", "Signing and storing"],
+  ],
+];
+
+// Like the parser's chapter_index, a chapter's index counts the curriculum items before it, so it isn't its
+// number: chapter 2 here is index 7. The screens number chapters by position.
+const INDEXES = CHAPTERS.map(
+  (_, c) => 1 + CHAPTERS.slice(0, c).reduce((sum, [, lectures]) => sum + lectures.length + 1, 0),
+);
+
+function key(chapterIndex: number, lecture: number) {
+  return `${chapterIndex}:${lecture}`;
+}
+
+/** The key of a lecture by chapter number and lecture number, both counted from 1. */
+function at(chapter: number, lecture: number) {
+  return key(INDEXES[chapter - 1], lecture);
+}
+
+const PROTECTED = new Set([at(2, 9), at(4, 6)]);
+const FAILS_ONCE = new Set([at(2, 5)]);
+const SKIPPED = new Set([at(6, 5)]); // "This lecture has no video to save."
+
+function number(n: number) {
+  return String(n).padStart(3, "0");
+}
+
+export const course: Course = {
+  title: "Watercolour from the First Wash",
+  url: "https://www.udemy.com/course/watercolour-first-wash/",
+  chapters: CHAPTERS.map(([title, lectures], c) => ({
+    index: INDEXES[c],
+    title,
+    lectures: lectures.map((lecture, l) => ({
+      key: key(INDEXES[c], l + 1),
+      title: `${number(l + 1)} ${lecture}`,
+      kind: "lecture",
+      protected: PROTECTED.has(key(INDEXES[c], l + 1)),
+    })),
+  })),
+  lecture_count: CHAPTERS.reduce((sum, [, lectures]) => sum + lectures.length, 0),
+  protected_count: PROTECTED.size,
+  caption_languages: [
+    { code: "en", label: "English" },
+    { code: "de", label: "Deutsch" },
+    { code: "es", label: "Español" },
+  ],
+  default_caption_language: "en",
+};
+
+// a size between 40 and 180 MB that stays the same for a lecture
+function sizeOf(lectureKey: string) {
+  let hash = 7;
+  for (const char of lectureKey) hash = (hash * 31 + char.charCodeAt(0)) % 9973;
+  return Math.round((40 + (hash % 140)) * 1024 * 1024 + hash * 997);
+}
+
+function send(events: BridgeEvent[]) {
+  window.__youdemall?.receive(events);
+}
+
+export function createMockBridge(): Bridge {
+  const params = new URLSearchParams(location.search);
+  scenario = params.get("scenario") ?? "";
+  speed = Number(params.get("speed") ?? "1") || 1;
+  let settings: Settings = {
+    browser: null,
+    cookies_file: null,
+    folder: "C:\\Users\\Maren\\Videos",
+    quality: "best",
+    caption_language: null,
+    save_videos: true,
+    save_captions: true,
+    save_files: true,
+    save_quizzes: false,
+    h265: false,
+    parallel: 4,
+    numbering: false,
+    theme: "system",
+  };
+  let signInAttempts = 0;
+  let signedIn = false;
+  let running = false;
+  let paused = false;
+  let cancelled = false;
+  let lastOptions: DownloadOptions | null = null;
+  const saved = new Set<string>();
+  const failedOnce = new Set<string>();
+
+  const failure = (id: string, params: Record<string, string> = {}) => ({
+    ok: false as const,
+    error: { id, params, details: `Traceback (most recent call last):\n  mock: ${id}` },
+  });
+
+  async function holdWhilePaused() {
+    while (paused && !cancelled) await wait(100);
+  }
+
+  async function run(plan: PlannedLecture[], folder: string) {
+    running = true;
+    cancelled = false;
+    paused = false;
+    let runBytes = 0;
+    let downloaded = 0;
+    let already = 0;
+    let protectedCount = 0;
+    const failed: { key: string; title: string; reason: { id: string; params: Record<string, string> } }[] = [];
+    try {
+      for (const [position, lecture] of plan.entries()) {
+        await holdWhilePaused();
+        if (cancelled) break;
+        if (scenario === "offline" && position === 4) {
+          send([{ type: "connection", online: false }]);
+          await wait(4000);
+          send([{ type: "connection", online: true }]);
+        }
+        if (scenario === "run-error" && position === 6) {
+          send([{ type: "run_error", error: failure("unexpected").error }]);
+          return;
+        }
+        send([{ type: "lecture_started", key: lecture.key, title: lecture.title }]);
+        await wait(120);
+        if (lecture.protected) {
+          protectedCount++;
+          send([
+            {
+              type: "lecture_finished",
+              key: lecture.key,
+              result: "skipped_protected",
+              reason: { id: "protected", params: {} },
+            },
+          ]);
+          continue;
+        }
+        if (saved.has(lecture.key)) {
+          already++;
+          send([{ type: "lecture_finished", key: lecture.key, result: "already_present", reason: null }]);
+          continue;
+        }
+        if (SKIPPED.has(lecture.key)) {
+          send([
+            {
+              type: "lecture_finished",
+              key: lecture.key,
+              result: "skipped",
+              reason: { id: "video_missing", params: {} },
+            },
+          ]);
+          continue;
+        }
+        const total = sizeOf(lecture.key);
+        const failsNow = FAILS_ONCE.has(lecture.key) && !failedOnce.has(lecture.key);
+        const steps = 14;
+        let stopped = false;
+        for (let step = 1; step <= steps; step++) {
+          await wait(110);
+          if (cancelled) {
+            stopped = true;
+            break;
+          }
+          if (failsNow && step === 6) break;
+          const done = Math.round((total * step) / steps);
+          const speedNow = 3.6 * 1024 * 1024 + (step % 4) * 400 * 1024;
+          send([
+            {
+              type: "progress",
+              key: lecture.key,
+              label: `${lecture.title}.mp4`,
+              percent: (100 * step) / steps,
+              downloaded_bytes: done,
+              total_bytes: total,
+              speed: speedNow,
+              eta: Math.round((total - done) / speedNow),
+              run_bytes: runBytes + done,
+            },
+          ]);
+        }
+        if (stopped) {
+          send([{ type: "lecture_finished", key: lecture.key, result: "cancelled", reason: null }]);
+          break;
+        }
+        if (failsNow) {
+          failedOnce.add(lecture.key);
+          const reason = { id: "download_failed", params: {} };
+          failed.push({ key: lecture.key, title: lecture.title, reason });
+          send([{ type: "lecture_finished", key: lecture.key, result: "failed", reason }]);
+          continue;
+        }
+        runBytes += total;
+        saved.add(lecture.key);
+        downloaded++;
+        send([{ type: "lecture_finished", key: lecture.key, result: "downloaded", reason: null }]);
+      }
+      send([
+        {
+          type: "run_finished",
+          downloaded,
+          already_present: already,
+          protected: protectedCount,
+          failed,
+          cancelled,
+          folder,
+          run_bytes: runBytes,
+        },
+      ]);
+    } finally {
+      running = false;
+    }
+  }
+
+  function plan(options: DownloadOptions): PlannedLecture[] {
+    return course.chapters
+      .filter((chapter) => options.chapters.includes(chapter.index))
+      .flatMap((chapter) =>
+        chapter.lectures.map((lecture) => ({
+          key: lecture.key,
+          chapter: chapter.title,
+          chapter_index: chapter.index,
+          title: lecture.title,
+          protected: lecture.protected,
+        })),
+      );
+  }
+
+  async function start(options: DownloadOptions) {
+    if (!options.chapters.length) return failure("nothing_selected");
+    if (running) return failure("unexpected");
+    lastOptions = options;
+    settings = { ...settings, ...options, folder: options.folder };
+    const lectures = plan(options);
+    const folder = `${options.folder}\\watercolour-first-wash`;
+    void run(lectures, folder);
+    return { ok: true as const, lectures, folder };
+  }
+
+  return {
+    async get_state(): Promise<AppState> {
+      await wait(150);
+      return {
+        version: "0.1.0",
+        settings,
+        browsers: [
+          { id: "firefox", name: "Firefox", installed: true, recommended: true },
+          { id: "edge", name: "Microsoft Edge", installed: true, recommended: false },
+          { id: "chrome", name: "Google Chrome", installed: true, recommended: false },
+          { id: "brave", name: "Brave", installed: false, recommended: false },
+          { id: "opera", name: "Opera", installed: false, recommended: false },
+          { id: "opera_gx", name: "Opera GX", installed: false, recommended: false },
+          { id: "vivaldi", name: "Vivaldi", installed: false, recommended: false },
+          { id: "chromium", name: "Chromium", installed: false, recommended: false },
+          { id: "librewolf", name: "LibreWolf", installed: false, recommended: false },
+        ],
+        system_language: "en",
+      };
+    },
+    async list_browsers() {
+      return (await this.get_state()).browsers;
+    },
+    async save_settings(changes) {
+      settings = { ...settings, ...changes } as Settings;
+      return { settings, rejected: [] };
+    },
+    async reset_settings() {
+      settings = {
+        ...settings,
+        quality: "best",
+        theme: "system",
+        folder: "C:\\Users\\Maren\\Videos",
+        h265: false,
+        parallel: 4,
+      };
+      return { settings, rejected: [] };
+    },
+    async choose_cookies_file() {
+      await wait(300);
+      return "C:\\Users\\Maren\\Downloads\\cookies.txt";
+    },
+    async check_sign_in(browser) {
+      await wait(900);
+      signInAttempts++;
+      if (scenario === "signed-out" && signInAttempts === 1) return failure("signed_out", { browser: nameOf(browser) });
+      if (scenario === "chrome-locked" && (browser === "chrome" || browser === "edge"))
+        return failure("browser_unreadable", { browser: nameOf(browser) });
+      signedIn = true;
+      settings = { ...settings, browser };
+      return { ok: true as const, name: "Maren Okafor" };
+    },
+    async load_course(url) {
+      await wait(1400);
+      if (!signedIn) return failure("signed_out", { browser: "your browser" });
+      if (!/udemy\.com\/course\//.test(url)) return failure("not_a_course_link");
+      if (scenario === "not-enrolled") return failure("not_enrolled");
+      if (scenario === "blocked") return failure("blocked");
+      return { ok: true as const, course };
+    },
+    async choose_folder() {
+      await wait(300);
+      if (scenario === "empty-folder") return null;
+      return { folder: "D:\\Kurse", free: 412.6 * 1024 ** 3 };
+    },
+    async free_space() {
+      return { free: 212.4 * 1024 ** 3 };
+    },
+    start_download: start,
+    async retry_failed() {
+      if (!lastOptions) return failure("unexpected");
+      return start(lastOptions);
+    },
+    async pause() {
+      paused = true;
+      send([{ type: "paused", paused: true }]);
+    },
+    async resume() {
+      paused = false;
+      send([{ type: "paused", paused: false }]);
+    },
+    async cancel() {
+      cancelled = true;
+      paused = false;
+    },
+    async is_downloading() {
+      return running;
+    },
+    async open_folder() {},
+    async about(): Promise<About> {
+      return {
+        version: "0.1.0",
+        log_folder: "C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\logs",
+        tools: [
+          {
+            name: "FFmpeg",
+            version: "8.1.2 (essentials build by Gyan Doshi)",
+            licence: "GPL v3 (includes libx265)",
+            homepage: "https://ffmpeg.org",
+            source: "https://github.com/FFmpeg/FFmpeg/tree/n8.1.2",
+            licence_files: ["FFmpeg-LICENSE.txt"],
+          },
+          {
+            name: "aria2",
+            version: "1.37.0",
+            licence: "GPL v2 or later",
+            homepage: "https://aria2.github.io",
+            source: "https://github.com/aria2/aria2/tree/release-1.37.0",
+            licence_files: ["aria2-COPYING.txt", "aria2-LICENSE.OpenSSL.txt"],
+          },
+          {
+            name: "yt-dlp",
+            version: "2026.12.06",
+            licence: "Unlicense",
+            homepage: "https://github.com/yt-dlp/yt-dlp",
+            source: "https://github.com/yt-dlp/yt-dlp/tree/2026.12.06",
+            licence_files: [],
+          },
+        ],
+      };
+    },
+    async open_licence() {},
+    async open_url() {},
+    async open_log_folder() {},
+    async copy_details() {
+      const text =
+        "YouDemall Offline 0.1.0\nLog file: C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\logs\\2026-12-09-10-41-07.log";
+      await navigator.clipboard?.writeText(text).catch(() => undefined);
+      return { text };
+    },
+  };
+}
+
+function nameOf(browser: string) {
+  return { firefox: "Firefox", edge: "Microsoft Edge", chrome: "Google Chrome" }[browser] ?? browser;
+}

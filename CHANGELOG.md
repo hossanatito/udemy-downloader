@@ -21,6 +21,14 @@ All notable changes to this project are documented here. The format is based on
 -   A Windows packaging spike for the desktop app (`packaging/`): pinned, hash-checked Windows builds of FFmpeg
     (GPL, with libx265), aria2c and yt-dlp, and a PyInstaller build with a self-test. A new Windows workflow runs
     the test suite on Windows with those tools, and builds and checks the package on Windows Server 2022 and 2025.
+-   The desktop app's Python side (`udemy_downloader/gui/`): the bridge the window's page calls (sign in, load a
+    course, download with progress, pause, resume, cancel, retry what failed, offline handling, About, "Copy
+    details"), plain-words errors from the error catalogue, remembered settings in the user's app-data folders, the
+    browsers found on the computer, and the pywebview window (`python -m udemy_downloader.gui`). The contract is in
+    `docs/gui/bridge.md`.
+-   The desktop app's page (`gui/`): React, Vite and Tailwind, with the Sign in, Course, Download and Done steps,
+    Settings and About, light and dark themes, and every text read from `docs/gui/copy.md` and `errors.md`. A mock
+    bridge lets the screens run in a browser without Python. CI runs its tests and build in a new `frontend` job.
 
 ### Changed
 

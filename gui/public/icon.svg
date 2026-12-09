@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- YouDemall Offline app icon. Accent (emerald-700, #007a55) tile with the Phosphor "download-simple" glyph
+       (bold weight, MIT licence) in zinc-50. No Udemy logo or colours. -->
+  <rect width="256" height="256" rx="56" fill="#007a55"/>
+  <g transform="translate(40 40) scale(0.6875)" fill="#fafafa">
+    <path d="M228,144v64a12,12,0,0,1-12,12H40a12,12,0,0,1-12-12V144a12,12,0,0,1,24,0v52H204V144a12,12,0,0,1,24,0Zm-108.49,8.49a12,12,0,0,0,17,0l40-40a12,12,0,0,0-17-17L140,115V32a12,12,0,0,0-24,0v83L96.49,95.51a12,12,0,0,0-17,17Z"/>
+  </g>
+</svg>

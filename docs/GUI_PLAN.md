@@ -20,9 +20,9 @@ When every box in a track is ticked, set its status in the table below to ✅ Do
 | 1 | A | Make the core embeddable | `udemy_downloader/*.py` | ✅ Done |
 | 1 | B | Design: wireframes, copy and error catalogue | `docs/gui/` | ✅ Done |
 | 1 | C | Packaging spike | `packaging/`, `.github/workflows/` | 🟨 In progress |
-| 2 | A | Python bridge | `udemy_downloader/gui/bridge.py` | ⬜ Not started |
-| 2 | B | Screens against a mocked bridge | `gui/` (frontend) | ⬜ Not started |
-| 2 | C | Settings and sign-in | `udemy_downloader/gui/settings.py` | ⬜ Not started |
+| 2 | A | Python bridge | `udemy_downloader/gui/bridge.py` | ✅ Done |
+| 2 | B | Screens against a mocked bridge | `gui/` (frontend) | ✅ Done |
+| 2 | C | Settings and sign-in | `udemy_downloader/gui/settings.py` | ✅ Done |
 | 3 | — | Wire up, states, accessibility | frontend + bridge | ⬜ Not started |
 | 4 | — | Installers and distribution | `packaging/`, CI | ⬜ Not started |
 | 5 | — | Usability test, docs and release | `README.md`, `docs/` | ⬜ Not started |
@@ -360,30 +360,61 @@ Needs Phase 1A's interfaces agreed (they can be stubbed while 1A is finished).
 
 ### Track 2A: Python bridge
 
-- [ ] `bridge.py` exposing: `list_browsers`, `check_sign_in`, `load_course`, `start_download`, `pause`,
-      `resume`, `cancel`, `retry_failed`, `open_folder`, `choose_folder`, `free_space`.
-- [ ] Downloads run on a worker thread; progress events are batched (at most about 10 updates a second) and
-      pushed to the page.
-- [ ] Every exception from Phase 1A is turned into a typed error the page can show from the error catalogue.
-- [ ] A GUI log handler so "Copy details" can point at the current log file.
+- [x] `bridge.py` exposing: `list_browsers`, `check_sign_in`, `load_course`, `start_download`, `pause`,
+      `resume`, `cancel`, `retry_failed`, `open_folder`, `choose_folder`, `free_space`. Also settings, About,
+      licences, links and "Copy details"; the whole contract is in [`gui/bridge.md`](gui/bridge.md).
+- [x] Downloads run on a worker thread; progress events are batched (at most about 10 updates a second) and
+      pushed to the page. A second thread watches the connection and holds the run while offline.
+- [x] Every exception from Phase 1A is turned into a typed error the page can show from the error catalogue
+      (`udemy_downloader/gui/messages.py`).
+- [x] A GUI log handler so "Copy details" can point at the current log file (the newest 20 logs are kept).
+- [x] `udemy_downloader/gui/app.py` opens the window with pywebview and asks the page before closing
+      mid-download. The page is served by pywebview's own local HTTP server, not from `file://`, because WebView2
+      won't run module scripts from `file://`.
+
+Tests: `tests/test_gui_bridge.py` drives the bridge as the page does, against a real `Udemy()` answered from the
+fixtures. The built page was also run once in Chromium against this real bridge, signing in, loading the fixture
+course and downloading it to the Done step.
 
 ### Track 2B: Screens against a mocked bridge
 
-- [ ] Frontend project (React, Vite, Tailwind v4, Phosphor icons, self-hosted Geist) under `gui/`.
-- [ ] A mock bridge that replays a recorded course, including slow, failing and protected lectures, so screens
-      can be built and reviewed without signing in.
-- [ ] The four steps and the step indicator.
-- [ ] Loading, empty, error and offline states for each step.
-- [ ] Light and dark themes from one set of tokens.
+- [x] Frontend project (React, Vite, Tailwind v4, Phosphor icons, self-hosted Geist) under `gui/`, with its
+      own [README](../gui/README.md). Its text is read from `docs/gui/copy.md` and `errors.md` at build time, and
+      a test checks that every key the screens use exists, and that every key of the copy document is used.
+- [x] A mock bridge (`gui/src/bridge/mock.ts`) that plays a made-up course with failing, skipped and protected
+      lectures, and situations picked with `?scenario=` (signed out, Chrome locked, not enrolled, blocked,
+      offline, an error mid-run, a cancelled folder choice). The built page only uses it with `?mock`.
+- [x] The four steps and the step indicator (finished steps can be opened again, except during a download).
+- [x] Loading, empty, error and offline states for each step; the cancel, close and "many lectures" dialogs.
+- [x] Light and dark themes from one set of tokens, following Windows unless Settings says otherwise.
+
+Tests: `npm test` in `gui/` (Vitest: the copy, the reducer that applies Python's events, and the whole flow from
+signing in to Done against the mock). `npm run screenshots` takes every step in both themes. CI runs the tests,
+a Prettier check and the build in a new `frontend` job.
 
 ### Track 2C: Settings and sign-in
 
-- [ ] Remember browser choice, last folder, quality, caption language and "what to save", in the user's
-      config folder (not next to the app).
-- [ ] Logs, the course cache and temp files also move to the user's app-data folder when run from the app.
-- [ ] Settings screen: theme, default folder, default quality, "Reset to defaults".
-- [ ] About screen: app name and version, and for ffmpeg (GPL), aria2c (GPL-2.0) and yt-dlp (Unlicense) their
-      version, licence, a link to the source and the full licence text shipped with the app.
+- [x] Remember browser choice, last folder, quality, caption language and "what to save", in the user's
+      config folder (not next to the app): `%APPDATA%\YouDemall Offline\settings.json`
+      (`udemy_downloader/gui/settings.py`).
+- [x] Logs, the course cache and temp files also move to the user's app-data folder when run from the app
+      (`%LOCALAPPDATA%\YouDemall Offline`).
+- [x] Settings screen: theme, default folder, default quality, "Reset to defaults" (which keeps the sign in).
+- [x] About screen: app name and version, and for ffmpeg (GPL), aria2c (GPL-2.0) and yt-dlp (Unlicense) their
+      version, licence, a link to the source and the full licence text shipped with the app (read from the
+      `tools.json` and `licences/` that `packaging/fetch_tools.py` writes).
+
+### Left for Phase 3
+
+- The PyInstaller spec still packs the spike's page: it needs `gui/dist` as `ui/`, and a build of the page before
+  PyInstaller runs in the Windows workflow.
+- Not tried in a real window yet: only on Windows can pywebview open one. In particular, the page has no
+  Content-Security-Policy yet, because `'self'` behaves differently across WebView2's local server and `file://`;
+  add one once it can be checked in the packaged app.
+- The page shows a "Starting" frame as soon as it loads, but the window itself can stay blank while WebView2 sets
+  up on a first start (up to 31 seconds in the spike): a native splash is still to do.
+- The bridge keeps Windows awake during a download (`keep_awake()`, `SetThreadExecutionState`); a real PC still
+  has to confirm it doesn't go to sleep mid-download.
 
 ## Phase 3: Wire up and polish
 

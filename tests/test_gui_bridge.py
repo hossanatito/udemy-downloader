@@ -269,6 +269,21 @@ def test_a_download_reports_each_lecture_and_the_summary(setup, tmp_path):
     assert not bridge.is_downloading()
 
 
+def test_the_computer_is_kept_awake_while_downloading(setup, tmp_path, monkeypatch):
+    bridge, ui, _routes = setup
+    calls = []
+    monkeypatch.setattr(
+        "udemy_downloader.gui.bridge.keep_awake", lambda on: calls.append((on, bridge.is_downloading()))
+    )
+    loaded(bridge)
+
+    bridge.start_download({**OPTIONS, "folder": str(tmp_path / "Videos")})
+    wait_for(ui, "run_finished")
+
+    # on when the run starts, off again before it counts as finished
+    assert calls == [(True, True), (False, True)]
+
+
 def test_the_choices_are_remembered_for_next_time(setup, tmp_path):
     bridge, ui, _routes = setup
     loaded(bridge)

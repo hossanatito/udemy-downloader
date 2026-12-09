@@ -65,7 +65,9 @@ document can't drift from them.
 | course.select_none | Select none | B | |
 | course.chapter_row | {number}. {title} | | |
 | course.chapter_lectures | {count} lectures | | |
+| course.chapter_lectures_one | 1 lecture | | When a chapter has one. |
 | course.protected_note | {count} lectures are protected and can't be saved. They'll be skipped. | | Only when the course has some. |
+| course.protected_note_one | 1 lecture is protected and can't be saved. It'll be skipped. | | When it has one. |
 | course.save_label | What to save | | |
 | course.save_videos | Videos | | |
 | course.save_captions | Captions | | |
@@ -144,7 +146,7 @@ document can't drift from them.
 | dialog.close_confirm | Close | B | |
 | dialog.close_keep | Keep downloading | B | Default button. |
 | dialog.many_title | This course has {lectures} lectures | | Before a large download. |
-| dialog.many_body | It may take a long time and use {size} of space. | | |
+| dialog.many_body | It may take a long time and use a lot of space. | | |
 | dialog.many_confirm | Download | B | |
 | dialog.many_back | Back | B | |
 

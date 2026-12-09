@@ -8,6 +8,7 @@ Start YouDemall Offline: a pywebview window showing the built frontend (gui/dist
 import argparse
 import json
 import logging
+import mimetypes
 import os
 import subprocess
 import sys
@@ -110,7 +111,12 @@ def main(argv: list[str] | None = None) -> int:
 
     import webview
 
-    url = args.dev or PAGE.as_uri()
+    # a plain path, not a file:// address: pywebview then serves the page from its own local HTTP server, which the
+    # page's module scripts need (WebView2 won't load them from file://)
+    url = args.dev or str(PAGE)
+    # some Windows registries map .js to text/plain, and WebView2 refuses a module script served as that
+    mimetypes.add_type("text/javascript", ".js")
+    mimetypes.add_type("font/woff2", ".woff2")
     if not args.dev and not PAGE.is_file():
         print(f"The page isn't built: run npm run build in gui/ ({PAGE} is missing)", file=sys.stderr)
         return 1

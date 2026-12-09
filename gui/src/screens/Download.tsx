@@ -1,0 +1,259 @@
+import {
+  CheckCircleIcon,
+  CheckIcon,
+  ClockIcon,
+  InfoIcon,
+  LockIcon,
+  MinusCircleIcon,
+  PauseIcon,
+  PlayIcon,
+  WarningCircleIcon,
+} from "@phosphor-icons/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Button, Dialog, ErrorMessage, ProgressBar, Screen, Title } from "../components/ui";
+import { reasonText, t } from "../copy";
+import { formatDuration, formatSize } from "../format";
+import { retry } from "../state/actions";
+import { useApp } from "../state/context";
+import { finishedCount, type Download as DownloadState, type LectureRow } from "../state/store";
+
+/** "About 24 minutes left", from the pace so far. Nothing until three lectures have an outcome. */
+export function timeLeft(download: DownloadState, now: number): string | null {
+  const done = finishedCount(download);
+  const left = download.lectures.length - done;
+  if (done < 3 || left <= 0 || download.paused) return null;
+  const perLecture = (now - download.startedAt) / 1000 / done;
+  return t("download.time_left", { time: formatDuration(perLecture * left) });
+}
+
+/** The lectures grouped by chapter, each numbered by its place in the course (as on the Course step). */
+export function chaptersOf(lectures: LectureRow[], courseChapters: number[]) {
+  const chapters: { index: number; number: number; title: string; lectures: LectureRow[] }[] = [];
+  for (const lecture of lectures) {
+    const last = chapters[chapters.length - 1];
+    if (last && last.index === lecture.chapter_index) last.lectures.push(lecture);
+    else {
+      const position = courseChapters.indexOf(lecture.chapter_index);
+      chapters.push({
+        index: lecture.chapter_index,
+        number: position >= 0 ? position + 1 : chapters.length + 1,
+        title: lecture.chapter,
+        lectures: [lecture],
+      });
+    }
+  }
+  return chapters;
+}
+
+export function Download() {
+  const { bridge, state, dispatch } = useApp();
+  const download = state.download;
+  const [askCancel, setAskCancel] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const [announced, setAnnounced] = useState("");
+  const lastAnnounce = useRef({ done: 0, at: 0 });
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const done = download ? finishedCount(download) : 0;
+  const total = download?.lectures.length ?? 0;
+
+  // the polite live region speaks every 10 lectures or 30 seconds, never on every event
+  useEffect(() => {
+    if (!download || done === 0) return;
+    const last = lastAnnounce.current;
+    const time = Date.now();
+    if (done - last.done >= 10 || (done > last.done && time - last.at >= 30000) || done === total) {
+      lastAnnounce.current = { done, at: time };
+      setAnnounced(t("download.announce", { done, total }));
+    }
+  }, [done, total, download]);
+
+  const courseChapters = useMemo(() => state.course?.chapters.map((chapter) => chapter.index) ?? [], [state.course]);
+  const chapters = useMemo(
+    () => chaptersOf(download?.lectures ?? [], courseChapters),
+    [download?.lectures, courseChapters],
+  );
+
+  // keep the lecture that is running in view
+  useEffect(() => {
+    if (!download?.current) return;
+    document.getElementById(`lecture-${download.current}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [download?.current]);
+
+  if (!download) return null;
+  const running = download.lectures.find((lecture) => lecture.status === "downloading");
+  const pausing = download.paused && Boolean(running);
+  const title = download.paused && !running ? t("download.paused_title") : t("download.title");
+  const overall = total ? (100 * done) / total : 0;
+  const left = timeLeft(download, now);
+
+  return (
+    <Screen
+      label={t("download.title")}
+      top={
+        <div className="flex flex-col gap-3">
+          <Title aside={left && <span className="text-muted">{left}</span>}>{title}</Title>
+          <ProgressBar value={overall} label={t("download.overall", { done, total })} />
+          <div className="flex justify-between gap-4 text-muted">
+            <span>{t("download.overall", { done, total })}</span>
+            <span className="font-mono text-caption">
+              {t("download.size", { size: formatSize(download.runBytes) })}
+            </span>
+          </div>
+          <p aria-live="polite" className="min-h-6 font-medium text-warning empty:min-h-0">
+            {pausing ? t("download.pausing") : ""}
+          </p>
+          <p aria-live="polite" className="sr-only">
+            {announced}
+          </p>
+        </div>
+      }
+      footer={
+        <>
+          <p className="flex-1 text-muted">{download.error ? "" : t("download.awake")}</p>
+          {!download.error &&
+            (download.paused ? (
+              <Button icon={PlayIcon} onClick={() => void bridge.resume()}>
+                {t("download.resume")}
+              </Button>
+            ) : (
+              <Button icon={PauseIcon} onClick={() => void bridge.pause()}>
+                {t("download.pause")}
+              </Button>
+            ))}
+          {!download.error && <Button onClick={() => setAskCancel(true)}>{t("download.cancel")}</Button>}
+        </>
+      }
+    >
+      <div className="flex flex-col gap-8">
+        {download.error && (
+          <ErrorMessage
+            error={download.error}
+            onAction={() => {
+              const id = download.error?.id;
+              if (id === "disk_full" || id === "folder_not_writable") dispatch({ type: "step", step: "course" });
+              else
+                void retry(bridge, dispatch).then(
+                  (error) => error && dispatch({ type: "events", events: [{ type: "run_error", error }] }),
+                );
+            }}
+          />
+        )}
+
+        <div className="flex flex-col gap-8">
+          {chapters.map((chapter) => (
+            <section key={chapter.index} aria-labelledby={`chapter-${chapter.index}`}>
+              <h2 id={`chapter-${chapter.index}`} className="mb-1 font-semibold text-heading">
+                {t("course.chapter_row", { number: chapter.number, title: chapter.title })}
+              </h2>
+              <ul className="flex flex-col divide-y divide-divider">
+                {chapter.lectures.map((lecture) => (
+                  <Lecture key={lecture.key} lecture={lecture} />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </div>
+
+      <Dialog
+        open={askCancel}
+        title={t("dialog.cancel_title")}
+        body={t("dialog.cancel_body")}
+        confirm={t("dialog.cancel_confirm")}
+        keep={t("dialog.cancel_keep")}
+        onConfirm={() => {
+          setAskCancel(false);
+          void bridge.cancel();
+        }}
+        onKeep={() => setAskCancel(false)}
+      />
+    </Screen>
+  );
+}
+
+function Lecture({ lecture }: { lecture: LectureRow }) {
+  return (
+    <li id={`lecture-${lecture.key}`} className="flex flex-col gap-2 py-3">
+      <div className="flex items-center justify-between gap-6">
+        <span className="min-w-0 truncate">{lecture.title}</span>
+        <Status lecture={lecture} />
+      </div>
+      {lecture.status === "downloading" && <ProgressBar thin value={lecture.percent} label={lecture.title} />}
+    </li>
+  );
+}
+
+function Status({ lecture }: { lecture: LectureRow }) {
+  const line = "flex shrink-0 items-center gap-2 text-right";
+  switch (lecture.status) {
+    case "waiting":
+      return (
+        <span className={`${line} text-muted`}>
+          <ClockIcon size={20} aria-hidden />
+          {t("download.status_waiting")}
+        </span>
+      );
+    case "downloading":
+      return (
+        <span className={`${line} font-medium`}>
+          {lecture.speed != null && (
+            <span className="font-mono text-caption font-normal text-muted">
+              {t("download.speed", { speed: formatSize(lecture.speed) })}
+            </span>
+          )}
+          {t("download.status_downloading")}
+        </span>
+      );
+    case "done":
+      return (
+        <span className={`${line} text-accent-text`}>
+          <CheckCircleIcon size={20} aria-hidden />
+          {t("download.status_done")}
+        </span>
+      );
+    case "already":
+      return (
+        <span className={`${line} text-muted`}>
+          <CheckIcon size={20} aria-hidden />
+          {t("download.status_already")}
+        </span>
+      );
+    case "protected":
+      return (
+        <span className={`${line} text-muted`}>
+          <LockIcon size={20} aria-hidden />
+          {t("download.status_protected")}
+        </span>
+      );
+    case "stopped":
+      return (
+        <span className={`${line} text-muted`}>
+          <MinusCircleIcon size={20} aria-hidden />
+          {t("download.status_stopped")}
+        </span>
+      );
+    case "skipped":
+      // nothing to save, so not a failure: the reason says why
+      return (
+        <span className={`${line} min-w-0 text-muted`}>
+          <InfoIcon size={20} aria-hidden className="shrink-0" />
+          <span className="min-w-0">{reasonText(lecture.reason ?? { id: "video_missing", params: {} })}</span>
+        </span>
+      );
+    case "failed":
+      return (
+        <span className={`${line} min-w-0 text-danger`}>
+          <WarningCircleIcon size={20} aria-hidden className="shrink-0" />
+          <span className="min-w-0">
+            {t("download.status_failed")}
+            {lecture.reason ? `: ${reasonText(lecture.reason)}` : ""}
+          </span>
+        </span>
+      );
+  }
+}

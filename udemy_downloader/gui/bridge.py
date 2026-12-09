@@ -89,6 +89,17 @@ class Tools:
         return tools
 
 
+def keep_awake(on: bool) -> None:
+    """Stop Windows from going to sleep while this thread downloads ("Your computer will stay awake..."); the
+    screen may still turn off. Windows clears it on its own if the thread ends without calling this again."""
+    if os.name != "nt":
+        return
+    import ctypes
+
+    es_continuous, es_system_required = 0x80000000, 0x00000001
+    ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | (es_system_required if on else 0))
+
+
 def check_online(host: str = "www.udemy.com", timeout: float = 3) -> bool:
     try:
         with socket.create_connection((host, 443), timeout=timeout):
@@ -507,6 +518,7 @@ class Bridge:
         return run is not None and not run.finished.is_set()
 
     def _work(self, run: _Run) -> None:
+        keep_awake(True)
         try:
             run.udemy.process_parsed_content()
         except Cancelled:
@@ -518,6 +530,7 @@ class Bridge:
                 failure = {**failure, "id": "offline", "params": {}}
             self._pump.put({"type": "run_error", "error": failure})
         finally:
+            keep_awake(False)
             run.finished.set()
             self._pump.flush()
 

@@ -19,7 +19,7 @@ it is shown inline below it, with the action as a button. Nothing here is a pop-
 | not_enrolled | Course | This course isn't in your Udemy account. | Check that you signed in with the account that has the course, then try again. | Try again | `CourseNotFound` |
 | blocked | Any | Udemy isn't answering right now. It may be limiting how often it can be asked. | Wait a few minutes, then try again. | Try again | `BlockedByUdemy` |
 | offline | Any | No internet connection. | Check your connection. Downloads will continue when you're back online. | Try again | `NetworkError`; also the offline banner |
-| disk_full | Course, Download | There isn't enough space on {drive}. The course needs about {size}. | Free up space or choose another folder. | Change folder | Free space check before Download (bridge `free_space`), `OSError` with `ENOSPC` while downloading |
+| disk_full | Course, Download | There isn't enough space left on {drive}. | Free up space or choose another folder. | Change folder | Writing a file failed with "no space left" (`OSError` ENOSPC) |
 | folder_not_writable | Course | The app can't save files in this folder. | Choose another folder, for example your Videos folder. | Change folder | `SetupError` for the output path, `PermissionError` |
 | app_damaged | Any | Part of the app is missing or damaged. | Reinstall YouDemall Offline from the download page. | | `SetupError` from `pre_check()` (ffmpeg, aria2c or yt-dlp missing or too old) |
 | unexpected | Any | Something went wrong. | Try again. If it happens again, press Copy details and include them in a bug report. | Try again | Any other exception; the log file has the details |

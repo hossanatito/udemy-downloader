@@ -1,0 +1,142 @@
+// The whole app against the mock bridge, as a person would use it: sign in, pick a course, download, finish.
+
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { App } from "../App";
+
+const LINK = "https://www.udemy.com/course/watercolour-first-wash/";
+const LONG = { timeout: 8000 };
+
+function open(query = "") {
+  history.replaceState(null, "", `/?mock&speed=1000${query}`);
+  return render(<App />);
+}
+
+async function signIn() {
+  fireEvent.click(await screen.findByRole("button", { name: "Check" }));
+  await screen.findByText("Signed in as Maren Okafor");
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await screen.findByRole("heading", { name: "Course", level: 1 });
+}
+
+async function loadCourse() {
+  fireEvent.change(screen.getByLabelText("Course link"), { target: { value: LINK } });
+  await screen.findByRole("heading", { name: "Watercolour from the First Wash" }, LONG);
+}
+
+describe("the app", () => {
+  it("goes from signing in to a finished download", async () => {
+    open();
+    expect(await screen.findByText("Choose your browser, then press Check.")).toBeTruthy();
+    // Firefox is recommended and picked; browsers that aren't here can't be picked
+    expect((screen.getByRole("radio", { name: /Firefox/ }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("radio", { name: /Brave/ }) as HTMLInputElement).disabled).toBe(true);
+
+    await signIn();
+    expect(screen.getByText("Paste a course link to see its chapters.")).toBeTruthy();
+    await loadCourse();
+    expect(screen.getByText("6 chapters, 48 lectures")).toBeTruthy();
+    expect(screen.getByText("2 lectures are protected and can't be saved. They'll be skipped.")).toBeTruthy();
+
+    // only the first chapter
+    fireEvent.click(screen.getByRole("button", { name: "Select none" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "1. Materials and setup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+
+    await screen.findByText(/of 5 lectures$/);
+    await screen.findByRole("heading", { name: "Done", level: 1 }, LONG);
+    expect(screen.getByText("5 saved")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry failed" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy details" }));
+    await screen.findByText("Copied");
+  });
+
+  it("says when nothing is selected, and lists what failed so it can be retried", async () => {
+    open();
+    await signIn();
+    await loadCourse();
+    fireEvent.click(screen.getByRole("button", { name: "Select none" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    expect(screen.getByText("Choose at least one chapter.")).toBeTruthy();
+
+    // chapter 2 has a lecture that fails once and one that is protected
+    fireEvent.click(screen.getByRole("checkbox", { name: "2. Flat and graded washes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    await screen.findByRole("heading", { name: "Done", level: 1 }, LONG);
+    expect(screen.getByText("7 saved")).toBeTruthy();
+    expect(screen.getByText("1 protected")).toBeTruthy();
+    expect(screen.getByText("1 failed")).toBeTruthy();
+    const failed = screen.getByRole("heading", { name: "These didn't save" }).parentElement!;
+    expect(within(failed).getByText("005 Fixing streaks")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry failed" }));
+    await screen.findByRole("heading", { name: "Done", level: 1 }, LONG);
+    await screen.findByText("1 saved", undefined, LONG);
+    expect(screen.getByText("7 already there")).toBeTruthy();
+    expect(screen.queryByText("These didn't save")).toBeNull();
+  });
+
+  it("asks before cancelling, and shows what was stopped", async () => {
+    history.replaceState(null, "", "/?mock&speed=2");
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Check" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }, LONG));
+    await loadCourse();
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    await screen.findByRole("heading", { name: "Downloading" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("dialog", { name: "Cancel the download?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep downloading" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    await screen.findByRole("button", { name: "Resume" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel download" }));
+    await screen.findByRole("heading", { name: "Download stopped" }, LONG);
+    expect(
+      screen.getByText("Everything that finished is saved. Download the course again to continue where it stopped."),
+    ).toBeTruthy();
+  });
+
+  it("shows sign in errors with their own button", async () => {
+    open("&scenario=chrome-locked");
+    fireEvent.click(await screen.findByRole("radio", { name: /Google Chrome/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    expect(await screen.findByText(/couldn't read your sign in from Google Chrome/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Use Firefox" }));
+    await screen.findByText("Signed in as Maren Okafor");
+    expect((screen.getByRole("radio", { name: /Firefox/ }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("says when a link isn't a course, and when the course isn't yours", async () => {
+    open("&scenario=not-enrolled");
+    await signIn();
+    fireEvent.change(screen.getByLabelText("Course link"), { target: { value: "https://www.udemy.com/" } });
+    expect(await screen.findByText("That isn't a link to a Udemy course.", undefined, LONG)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Course link"), { target: { value: LINK } });
+    expect(await screen.findByText("This course isn't in your Udemy account.", undefined, LONG)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("asks first when Python says the window is closing mid-download", async () => {
+    open();
+    await screen.findByRole("button", { name: "Check" });
+    window.__youdemall!.confirmClose();
+    expect(await screen.findByRole("dialog", { name: "Close while downloading?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep downloading" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("opens Settings and About, and changes the theme", async () => {
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "Dark" }));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+    fireEvent.click(screen.getByRole("button", { name: "About" }));
+    expect(await screen.findByText("aria2 1.37.0, GPL v2 or later licence")).toBeTruthy();
+    expect(screen.getByText("YouDemall Offline isn't made by or connected with Udemy.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Back" }));
+    await screen.findByRole("heading", { name: "Sign in", level: 1 });
+  });
+});

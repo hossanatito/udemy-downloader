@@ -55,3 +55,30 @@ jobs:
 
       - name: Run pytest
         run: poetry run pytest
+
+  # the desktop app's page (gui/): types, formatting, the tests against the mock bridge, and the build
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gui
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Run tests
+        run: npm test
+
+      - name: Type-check and build
+        run: npm run build

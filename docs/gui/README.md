@@ -1,7 +1,7 @@
 # YouDemall Offline: design (Phase 1B)
 
-The design work for the desktop app planned in [`../GUI_PLAN.md`](../GUI_PLAN.md). The frontend (Phase 2B) is
-built from these files.
+The design work for the desktop app planned in [`../GUI_PLAN.md`](../GUI_PLAN.md). The frontend in [`../../gui/`](../../gui/)
+(Phase 2B) is built from these files: it reads its text from `copy.md` and `errors.md` and its colours from `tokens.css`.
 
 | File | What it is |
 | ---- | ---------- |
@@ -12,6 +12,7 @@ built from these files.
 | [`contrast.py`](contrast.py), [`contrast.md`](contrast.md) | The WCAG AA check of every colour pair, read from `tokens.css`, and its results. |
 | [`wireframes/`](wireframes/) | The four steps, plus their error, loading, empty, offline and dialog states, in light and dark ([pictures](wireframes/png/)). |
 | [`icon/`](icon/) | The app icon (`icon.svg`) and the `icon.ico` built from it for Windows. |
+| [`bridge.md`](bridge.md) | The contract between the page and Python (Phase 2A): the methods the page calls, what they return, and the events Python sends. |
 
 Two tests keep these from drifting: `tests/test_gui_copy.py` checks the copy rules (no dashes, button labels of 1
 to 3 words, no jargon, wireframes only use strings that exist) and `tests/test_gui_design.py` runs the contrast
