@@ -167,8 +167,30 @@ def self_test(output: Path, with_window: bool) -> int:
     check(results, "libx265_encodes", libx265_encodes)
     check(results, "auto_encoder", auto_encoder)
     results["seconds_to_checks_done"] = round(time.perf_counter() - STARTED, 3)
+
+    def save():
+        results["ok"] = all(item["ok"] for item in results["checks"].values())
+        output.write_text(json.dumps(results, indent=2), encoding="utf-8")
+
     if with_window:
         api = Api()
+        # what is known so far, in case the window never closes
+        results["checks"]["window"] = {"ok": False, "detail": "the window was still open when the app was stopped"}
+        save()
+
+        def watchdog():
+            # if WebView2 never loads the page, closing the window can hang webview.start() for good: record that
+            # and stop, rather than leave the check waiting
+            time.sleep(WINDOW_TIMEOUT + 30)
+            results["checks"]["window"] = {
+                "ok": False,
+                "detail": f"the page didn't load within {WINDOW_TIMEOUT} seconds, and the window didn't close",
+                "page_loaded": api.loaded.is_set(),
+            }
+            save()
+            os._exit(1)
+
+        threading.Thread(target=watchdog, daemon=True).start()
 
         def window():
             open_window(api, close_when_loaded=True)
@@ -176,8 +198,7 @@ def self_test(output: Path, with_window: bool) -> int:
             return api.page
 
         check(results, "window", window)
-    results["ok"] = all(item["ok"] for item in results["checks"].values())
-    output.write_text(json.dumps(results, indent=2), encoding="utf-8")
+    save()
     return 0 if results["ok"] else 1
 
 
