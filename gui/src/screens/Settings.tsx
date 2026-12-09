@@ -64,7 +64,7 @@ export function Settings() {
           </div>
         </fieldset>
 
-        <Field label={t("settings.folder")}>
+        <Field id="default-folder-label" label={t("settings.folder")}>
           <div className="flex gap-3">
             <span className="selectable flex h-10 min-w-0 flex-1 items-center gap-2 rounded-control border border-strong px-3">
               <FolderIcon size={20} aria-hidden className="shrink-0" />
@@ -72,7 +72,9 @@ export function Settings() {
                 {settings.folder}
               </span>
             </span>
-            <Button onClick={() => void changeFolder()}>{t("course.folder_change")}</Button>
+            <Button aria-describedby="default-folder-label" onClick={() => void changeFolder()}>
+              {t("course.folder_change")}
+            </Button>
           </div>
         </Field>
 

@@ -99,7 +99,7 @@ export function SignIn() {
         <p className="max-w-[60ch] text-muted">{t("sign_in.intro")}</p>
       </div>
       {/* the list on the left, what happened and the other options beside it, so a result is never below the fold */}
-      <div className="mt-6 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-10">
+      <div className="mt-6 grid grid-cols-1 items-start gap-8 md:grid-cols-2 md:gap-10">
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 font-medium text-heading">{t("sign_in.browser_label")}</legend>
           <div className="flex flex-col divide-y divide-divider rounded-panel bg-surface px-4">
@@ -129,7 +129,7 @@ export function SignIn() {
           </div>
         </fieldset>
 
-        <div className="flex flex-col gap-6 pt-9">
+        <div className="flex flex-col gap-6 md:pt-9">
           <div aria-live="polite" className="empty:hidden">
             {checking && <p className="text-muted">{t("sign_in.checking")}</p>}
             {name && (

@@ -150,7 +150,7 @@ function LinkError() {
 
 function CourseSkeleton() {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-10">
+    <div className="grid grid-cols-1 gap-8 md:grid-cols-2 md:gap-10">
       <div className="flex flex-col gap-3">
         <Skeleton className="h-7 w-3/4" />
         <Skeleton className="h-5 w-1/3" />
@@ -241,7 +241,7 @@ function CourseOptions({
 
   return (
     <>
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-10">
+      <div className="grid grid-cols-1 gap-8 md:grid-cols-2 md:gap-10">
         <section aria-labelledby="course-name" className="flex flex-col gap-6">
           <div className="flex flex-col gap-1">
             <h2 id="course-name" className="font-semibold text-title">
@@ -365,7 +365,7 @@ function CourseOptions({
             />
           </Field>
 
-          <Field label={t("course.folder_label")}>
+          <Field id="save-folder-label" label={t("course.folder_label")}>
             <div className="flex gap-3">
               <span className="selectable flex h-10 min-w-0 flex-1 items-center gap-2 rounded-control border border-strong px-3">
                 <FolderIcon size={20} aria-hidden className="shrink-0" />
@@ -373,7 +373,9 @@ function CourseOptions({
                   {options.folder}
                 </span>
               </span>
-              <Button onClick={() => void changeFolder()}>{t("course.folder_change")}</Button>
+              <Button aria-describedby="save-folder-label" onClick={() => void changeFolder()}>
+                {t("course.folder_change")}
+              </Button>
             </div>
             <p className="text-caption text-muted">
               {free != null ? t("course.folder_free", { size: formatSize(free) }) : " "}
@@ -398,12 +400,20 @@ function CourseOptions({
             {moreOpen && (
               <div id="more-options" className="flex flex-col gap-6">
                 <div className="flex flex-col gap-1">
-                  <Checkbox checked={options.h265} onChange={(on) => set({ h265: on })} label={t("course.h265")} />
-                  <p className="pl-8 text-caption text-muted">{t("course.h265_help")}</p>
+                  <Checkbox
+                    checked={options.h265}
+                    onChange={(on) => set({ h265: on })}
+                    label={t("course.h265")}
+                    describedBy="h265-help"
+                  />
+                  <p id="h265-help" className="pl-8 text-caption text-muted">
+                    {t("course.h265_help")}
+                  </p>
                 </div>
-                <Field label={t("course.parallel_label")} help={t("course.parallel_help")}>
+                <Field label={t("course.parallel_label")} help={t("course.parallel_help")} helpId="parallel-help">
                   <Select
                     label={t("course.parallel_label")}
+                    describedBy="parallel-help"
                     className="w-24"
                     value={String(options.parallel)}
                     onChange={(value) => set({ parallel: Number(value) })}

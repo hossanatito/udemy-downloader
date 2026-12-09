@@ -35,12 +35,14 @@ export function Checkbox({
   label,
   disabled,
   indeterminate,
+  describedBy,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: ReactNode;
   disabled?: boolean;
   indeterminate?: boolean;
+  describedBy?: string;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -54,6 +56,7 @@ export function Checkbox({
         <input
           ref={ref}
           type="checkbox"
+          aria-describedby={describedBy}
           className="peer size-5 cursor-pointer appearance-none rounded-[6px] border border-strong bg-bg transition duration-200 ease-token checked:border-accent checked:bg-accent"
           checked={checked}
           disabled={disabled}
@@ -76,18 +79,21 @@ export function Select<T extends string>({
   onChange,
   options,
   label,
+  describedBy,
   className = "",
 }: {
   value: T;
   onChange: (value: T) => void;
   options: { value: T; label: string }[];
   label: string;
+  describedBy?: string;
   className?: string;
 }) {
   return (
     <span className={`relative inline-flex ${className}`}>
       <select
         aria-label={label}
+        aria-describedby={describedBy}
         className="h-10 w-full cursor-pointer appearance-none rounded-control border border-strong bg-bg pr-10 pl-3 text-text"
         value={value}
         onChange={(event) => onChange(event.target.value as T)}
@@ -107,11 +113,13 @@ export function Select<T extends string>({
 export function Field({
   label,
   help,
+  helpId,
   children,
   id,
 }: {
   label: string;
   help?: string;
+  helpId?: string;
   children: ReactNode;
   id?: string;
 }) {
@@ -120,7 +128,11 @@ export function Field({
       <span id={id} className="font-medium text-heading">
         {label}
       </span>
-      {help && <p className="-mt-1 text-caption text-muted">{help}</p>}
+      {help && (
+        <p id={helpId} className="-mt-1 text-caption text-muted">
+          {help}
+        </p>
+      )}
       {children}
     </div>
   );
@@ -187,17 +199,24 @@ export function Dialog({
   onKeep: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const bodyId = useId();
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) {
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       if (dialog.showModal) dialog.showModal();
       else dialog.setAttribute("open", "");
+      // Always place focus on the safe choice when the dialog opens (even on subsequent opens).
+      keepRef.current?.focus();
     } else if (!open && dialog.open) {
       if (dialog.close) dialog.close();
       else dialog.removeAttribute("open");
+      opener.current?.focus();
+      opener.current = null;
     }
   }, [open]);
   return (
@@ -217,12 +236,18 @@ export function Dialog({
       <p id={bodyId} className="mt-2 text-muted">
         {body}
       </p>
-      <div className="mt-6 flex justify-end gap-3">
+      <div className="mt-6 flex flex-wrap justify-end gap-3">
         <Button onClick={onConfirm}>{confirm}</Button>
         {/* the safe choice is the default: it gets focus when the dialog opens */}
-        <Button variant="primary" autoFocus onClick={onKeep}>
+        <button
+          ref={keepRef}
+          type="button"
+          autoFocus
+          onClick={onKeep}
+          className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-control bg-accent px-4 whitespace-nowrap font-medium text-on-accent transition duration-200 ease-token hover:brightness-110 active:translate-y-px disabled:pointer-events-none disabled:opacity-50"
+        >
           {keep}
-        </Button>
+        </button>
       </div>
     </dialog>
   );
@@ -244,14 +269,16 @@ export function Screen({
     <>
       {top && (
         <div className="border-b border-divider">
-          <div className="mx-auto w-full max-w-[1040px] px-8 pt-8 pb-6">{top}</div>
+          <div className="mx-auto w-full max-w-[1040px] px-4 pt-6 pb-5 sm:px-8 sm:pt-8 sm:pb-6">{top}</div>
         </div>
       )}
       <main aria-label={label} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1040px] px-8 py-8">{children}</div>
+        <div className="mx-auto w-full max-w-[1040px] px-4 py-6 sm:px-8 sm:py-8">{children}</div>
       </main>
       <footer className="border-t border-divider">
-        <div className="mx-auto flex w-full max-w-[1040px] items-center gap-3 px-8 py-4">{footer}</div>
+        <div className="mx-auto flex w-full max-w-[1040px] flex-wrap items-center gap-3 px-4 py-4 sm:px-8">
+          {footer}
+        </div>
       </footer>
     </>
   );
@@ -264,7 +291,7 @@ export function Title({ children, aside }: { children: ReactNode; aside?: ReactN
     ref.current?.focus({ preventScroll: true });
   }, []);
   return (
-    <div className="flex items-baseline justify-between gap-6">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
       <h1 ref={ref} tabIndex={-1} className="font-semibold text-title">
         {children}
       </h1>

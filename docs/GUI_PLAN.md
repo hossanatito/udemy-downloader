@@ -23,7 +23,7 @@ When every box in a track is ticked, set its status in the table below to ✅ Do
 | 2 | A | Python bridge | `udemy_downloader/gui/bridge.py` | ✅ Done |
 | 2 | B | Screens against a mocked bridge | `gui/` (frontend) | ✅ Done |
 | 2 | C | Settings and sign-in | `udemy_downloader/gui/settings.py` | ✅ Done |
-| 3 | — | Wire up, states, accessibility | frontend + bridge | ⬜ Not started |
+| 3 | — | Wire up, states, accessibility | frontend + bridge | 🟨 In progress |
 | 4 | — | Installers and distribution | `packaging/`, CI | ⬜ Not started |
 | 5 | — | Usability test, docs and release | `README.md`, `docs/` | ⬜ Not started |
 
@@ -418,26 +418,40 @@ a Prettier check and the build in a new `frontend` job.
 
 ### Left for Phase 3
 
-- The PyInstaller spec still packs the spike's page: it needs `gui/dist` as `ui/`, and a build of the page before
-  PyInstaller runs in the Windows workflow.
-- Not tried in a real window yet: only on Windows can pywebview open one. In particular, the page has no
-  Content-Security-Policy yet, because `'self'` behaves differently across WebView2's local server and `file://`;
-  add one once it can be checked in the packaged app.
-- The page shows a "Starting" frame as soon as it loads, but the window itself can stay blank while WebView2 sets
-  up on a first start (up to 31 seconds in the spike): a native splash is still to do.
-- The bridge keeps Windows awake during a download (`keep_awake()`, `SetThreadExecutionState`); a real PC still
-  has to confirm it doesn't go to sleep mid-download.
+- Done: `packaging/youdemall.spec` packages the real app (`packaging/launcher.py`, `gui/dist` as `ui/`, bundled
+  tools, and `udemy_downloader/templates`), and `.github/workflows/windows.yml` builds `gui/` before PyInstaller and
+  runs `packaging/check-package.ps1` with `--self-test` against the real `AppBridge` and built page.
+- Done: a strict Content-Security-Policy (`default-src 'self'`, `'unsafe-inline'` only on `style-src` for progress
+  bar widths) is injected into production builds by `gui/vite.config.ts` and verified by `--self-test`.
+- Done: `udemy_downloader/gui/splash.py` shows a lightweight native Win32 "Starting..." splash immediately on startup
+  and matches the pywebview window's initial background colour to the active light/dark theme.
+- Still to confirm on a real PC: `keep_awake()` (`SetThreadExecutionState`) preventing sleep during a long download.
 
 ## Phase 3: Wire up and polish
 
 - [ ] Swap the mock bridge for the real one and run a full download of a free course on Windows 10 and on Windows 11.
-- [ ] Keyboard: every action reachable with Tab, Enter and Space; visible focus ring; Escape closes dialogs.
-- [ ] Screen readers: labels on every control, progress announced in a polite live region at sensible
+      _Wired up and packaged (`packaging/youdemall.spec`, returning users auto-advance to Course when their saved
+      sign-in passes, `--self-test` verifies the real bridge and React page in CI). Still to do by hand: download a
+      real free course on Windows 10 and Windows 11._
+- [x] Keyboard: every action reachable with Tab, Enter and Space; visible focus ring; Escape closes dialogs.
+      _Verified: dialogs explicitly focus the safe choice on every open and restore focus on close; Escape closes
+      dialogs as well as Settings and About._
+- [x] Screen readers: labels on every control, progress announced in a polite live region at sensible
       intervals, not every percent.
-- [ ] Reduced motion respected; nothing flashes.
-- [ ] Window works from 900×600 up; text can be zoomed to 200% without breaking the layout.
+      _Verified: polite live region speaks every 10 lectures or 30 seconds; `aria-describedby` wired on folder
+      Change buttons, H.265 and parallel downloads controls._
+- [x] Reduced motion respected; nothing flashes.
+      _Verified: `prefers-reduced-motion: reduce` disables transitions and animations, `Skeleton` uses
+      `motion-safe:animate-pulse`, and the window background and native splash match dark mode from frame 0._
+- [x] Window works from 900×600 up; text can be zoomed to 200% without breaking the layout.
+      _Removed fixed `min-w-[900px]`; `TopBar`, `SignIn`, `Course`, `Screen` footers and `Title` wrap or stack to a
+      single column cleanly at 450px CSS width (900px at 200% zoom)._
 - [ ] Keep the computer awake during downloads, and ask before closing the window mid-download.
-- [ ] Copy self-check: every visible string re-read against the copy rules.
+      _Implemented (`keep_awake()`, `window.events.closing` + `confirmClose()` dialog tested); real-PC sleep check
+      still to confirm._
+- [x] Copy self-check: every visible string re-read against the copy rules.
+      _Re-read `docs/gui/copy.md` and `docs/gui/errors.md`; `tests/test_gui_copy.py` and `gui/src/test/copy.test.ts`
+      enforce all rules._
 
 ## Phase 4: Installers and distribution
 
