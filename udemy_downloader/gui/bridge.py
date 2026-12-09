@@ -39,7 +39,7 @@ from udemy_downloader.Udemy import Udemy
 
 logger = logging.getLogger(f"{LOGGER_NAME}.gui")
 
-VERSION = "1.4.2"
+VERSION = "1.4.3"
 # at most this many batches of events a second reach the page
 EVENTS_PER_SECOND = 10
 LOGS_KEPT = 20
@@ -242,6 +242,7 @@ class Bridge:
         self._log = GuiLog(log_folder or data_dir() / "logs")
         self._pump = EventPump(self._send)
         self._lock = threading.Lock()
+        self._load_lock = threading.Lock()
         self._udemy: Udemy | None = None
         self._account: str | None = None
         self._run: _Run | None = None
@@ -315,21 +316,25 @@ class Bridge:
     # --- course ------------------------------------------------------------------------------------------------
 
     def load_course(self, url: str) -> dict:
-        udemy = self._udemy
-        if udemy is None:
-            return {"ok": False, "error": {"id": "signed_out", "params": {"browser": "your browser"}, "details": ""}}
-        if self._downloading():
-            return self._fail(RuntimeError("a download is running"))
-        try:
-            udemy.config.course_url = (url or "").strip()
-            udemy.config.use_continuous_lecture_numbers = self._store.settings.numbering
-            udemy.visit()
-            udemy.get_course_info()
-            udemy.get_course_content()
-            udemy.parse_course()
-        except Exception as error:
-            return self._fail(error, browser=udemy.config.browser, signed_in=True)
-        return {"ok": True, "course": self._course_json(udemy)}
+        with self._load_lock:
+            udemy = self._udemy
+            if udemy is None:
+                return {
+                    "ok": False,
+                    "error": {"id": "signed_out", "params": {"browser": "your browser"}, "details": ""},
+                }
+            if self._downloading():
+                return self._fail(RuntimeError("a download is running"))
+            try:
+                udemy.config.course_url = (url or "").strip()
+                udemy.config.use_continuous_lecture_numbers = self._store.settings.numbering
+                udemy.visit()
+                udemy.get_course_info()
+                udemy.get_course_content()
+                udemy.parse_course()
+            except Exception as error:
+                return self._fail(error, browser=udemy.config.browser, signed_in=True)
+            return {"ok": True, "course": self._course_json(udemy)}
 
     def _course_json(self, udemy: Udemy) -> dict:
         chapters, languages, protected = [], {}, 0

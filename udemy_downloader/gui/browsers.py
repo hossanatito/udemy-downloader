@@ -16,7 +16,15 @@ class Browser:
 
 # Firefox first: newer Chrome and Edge versions lock their cookies so other programs can't read them
 BROWSERS = [
-    Browser("firefox", "Firefox", (("APPDATA", r"Mozilla\Firefox\Profiles"),), (".mozilla/firefox",)),
+    Browser(
+        "firefox",
+        "Firefox",
+        (
+            ("APPDATA", r"Mozilla\Firefox\Profiles"),
+            ("LOCALAPPDATA", r"Packages\Mozilla.Firefox_n80bbvh6b1yt2\LocalCache\Roaming\Mozilla\Firefox\Profiles"),
+        ),
+        (".mozilla/firefox", ".config/mozilla/firefox", "snap/firefox/common/.mozilla/firefox"),
+    ),
     Browser("edge", "Microsoft Edge", (("LOCALAPPDATA", r"Microsoft\Edge\User Data"),), (".config/microsoft-edge",)),
     Browser("chrome", "Google Chrome", (("LOCALAPPDATA", r"Google\Chrome\User Data"),), (".config/google-chrome",)),
     Browser(

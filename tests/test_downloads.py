@@ -234,6 +234,35 @@ def test_a_failing_tool_is_in_the_log_file_at_the_default_level(make_app):
     assert "[FFMPEG]: '" not in log
 
 
+def test_tool_warnings_and_retries_reach_the_log_at_default_level(make_app):
+    app = make_app()
+    script = "print('[download] Got error: HTTP Error 503. Retrying (1/3)...'); print('normal line')"
+
+    assert run_logged([sys.executable, "-c", script], "YTDLP") == 0
+
+    log = app.log_file_path.read_text(encoding="utf8")
+    assert "[YTDLP] [download] Got error: HTTP Error 503. Retrying (1/3)..." in log
+    assert "normal line" not in log
+
+
+def test_a_cancelled_tool_logs_its_last_output_lines(make_app):
+    app = make_app()
+    control = RunControl()
+    script = "import sys, time; print('YTDLP-LAST-LINE', flush=True); time.sleep(10)"
+
+    def cancel_soon():
+        time.sleep(0.2)
+        control.cancel()
+
+    threading.Thread(target=cancel_soon, daemon=True).start()
+    with use_control(control), pytest.raises(Cancelled):
+        run_logged([sys.executable, "-c", script], "YTDLP")
+
+    log = app.log_file_path.read_text(encoding="utf8")
+    assert "[YTDLP] cancelled, last lines of output:" in log
+    assert "YTDLP-LAST-LINE" in log
+
+
 # --- the tools are found ----------------------------------------------------------------------------------
 
 

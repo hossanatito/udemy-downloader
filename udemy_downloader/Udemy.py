@@ -30,6 +30,7 @@ from udemy_downloader.errors import (
     SetupError,
 )
 from udemy_downloader.events import LectureFinished, LectureResult, LectureStarted, OnEvent, RunFinished, ignore_event
+from udemy_downloader.firefox_cookies import load_firefox_cookies
 from udemy_downloader.parser import (
     DOWNLOADABLE_ASSETS,
     HEIGHT_TO_WIDTH,
@@ -58,6 +59,11 @@ from udemy_downloader.writers import (
 )
 
 __all__ = ["DOWNLOADABLE_ASSETS", "HEIGHT_TO_WIDTH", "Udemy"]
+
+_ORIGINAL_FIREFOX_LOADERS = {
+    "firefox": getattr(browser_cookie3, "firefox", None),
+    "librewolf": getattr(browser_cookie3, "librewolf", None),
+}
 
 
 class Udemy:
@@ -252,7 +258,14 @@ class Udemy:
                         self.cj.clear(cookie.domain, cookie.path, cookie.name)
             else:
                 try:
-                    self.cj = getattr(browser_cookie3, self.config.browser)(domain_name="udemy.com")
+                    loader = getattr(browser_cookie3, self.config.browser)
+                    if (
+                        self.config.browser in _ORIGINAL_FIREFOX_LOADERS
+                        and loader is _ORIGINAL_FIREFOX_LOADERS[self.config.browser]
+                    ):
+                        self.cj = load_firefox_cookies(domain_name="udemy.com", browser=self.config.browser)
+                    else:
+                        self.cj = loader(domain_name="udemy.com")
                 except Exception as error:  # noqa: BLE001 - browser_cookie3 raises many kinds, none of them typed
                     raise CookiesUnreadable(
                         f"Couldn't read the Udemy cookies from {self.config.browser}: {error}. "
