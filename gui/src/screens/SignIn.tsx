@@ -1,4 +1,4 @@
-import { CaretDownIcon, CheckCircleIcon, FileTextIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CheckCircleIcon, CircleNotchIcon, FileTextIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { BridgeError } from "../bridge/types";
 import { Button, ErrorMessage, Screen, Title } from "../components/ui";
@@ -76,7 +76,7 @@ export function SignIn() {
       label={t("sign_in.title")}
       footer={
         <>
-          <p className="flex-1 text-muted">{!name && !error && !checking ? t("sign_in.empty") : ""}</p>
+          <p className="flex-1 text-caption text-muted">{!name && !error && !checking ? t("sign_in.empty") : ""}</p>
           {showErrorButton ? (
             <Button variant="primary" onClick={errorAction} disabled={checking}>
               {errorButton}
@@ -94,47 +94,61 @@ export function SignIn() {
         </>
       }
     >
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1.5">
         <Title>{t("sign_in.title")}</Title>
         <p className="max-w-[60ch] text-muted">{t("sign_in.intro")}</p>
       </div>
       {/* the list on the left, what happened and the other options beside it, so a result is never below the fold */}
-      <div className="mt-6 grid grid-cols-1 items-start gap-8 md:grid-cols-2 md:gap-10">
+      <div className="mt-6 grid grid-cols-1 items-start gap-8 md:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] md:gap-10">
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 font-medium text-heading">{t("sign_in.browser_label")}</legend>
-          <div className="flex flex-col divide-y divide-divider rounded-panel bg-surface px-4">
-            {browsers.map((browser) => (
-              <label
-                key={browser.id}
-                className={`flex min-h-12 items-center gap-3 ${browser.installed ? "cursor-pointer" : "text-disabled"}`}
-              >
-                <input
-                  type="radio"
-                  name="browser"
-                  value={browser.id}
-                  checked={choice === browser.id}
-                  disabled={!browser.installed || checking}
-                  onChange={() => choose(browser.id)}
-                  className="size-5 shrink-0 cursor-pointer appearance-none rounded-full border border-strong bg-bg transition duration-200 ease-token checked:border-[6px] checked:border-accent disabled:cursor-default"
-                />
-                <span className="flex-1">{browser.name}</span>
-                {browser.recommended && browser.installed && (
-                  <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-caption font-medium text-accent-text">
-                    {t("sign_in.recommended")}
-                  </span>
-                )}
-                {!browser.installed && <span className="text-caption text-muted">{t("sign_in.not_found")}</span>}
-              </label>
-            ))}
+          <legend className="mb-2.5 font-medium text-heading">{t("sign_in.browser_label")}</legend>
+          <div className="card-elevated flex flex-col divide-y divide-divider overflow-hidden">
+            {browsers.map((browser) => {
+              const selected = choice === browser.id;
+              return (
+                <label
+                  key={browser.id}
+                  className={`flex min-h-12 items-center gap-3 px-4 transition-colors duration-150 ease-token ${
+                    browser.installed
+                      ? selected
+                        ? "cursor-pointer bg-accent-soft/55"
+                        : "cursor-pointer hover:bg-surface"
+                      : "text-disabled"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="browser"
+                    value={browser.id}
+                    checked={selected}
+                    disabled={!browser.installed || checking}
+                    onChange={() => choose(browser.id)}
+                    className="size-5 shrink-0 cursor-pointer appearance-none rounded-full border border-strong bg-bg transition duration-150 ease-token checked:border-[6px] checked:border-accent disabled:cursor-default"
+                  />
+                  <span className={`flex-1 ${selected ? "font-medium text-text" : ""}`}>{browser.name}</span>
+                  {browser.recommended && browser.installed && (
+                    <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-caption font-medium text-accent-text">
+                      {t("sign_in.recommended")}
+                    </span>
+                  )}
+                  {!browser.installed && <span className="text-caption text-muted">{t("sign_in.not_found")}</span>}
+                </label>
+              );
+            })}
           </div>
         </fieldset>
 
-        <div className="flex flex-col gap-6 md:pt-9">
+        <div className="flex flex-col gap-5 md:pt-9">
           <div aria-live="polite" className="empty:hidden">
-            {checking && <p className="text-muted">{t("sign_in.checking")}</p>}
+            {checking && (
+              <p className="card-panel flex items-center gap-2.5 p-4 text-muted">
+                <CircleNotchIcon size={20} aria-hidden className="shrink-0 motion-safe:animate-spin text-accent-text" />
+                {t("sign_in.checking")}
+              </p>
+            )}
             {name && (
-              <p className="flex items-center gap-2 rounded-panel bg-accent-soft p-4 font-medium text-accent-text">
-                <CheckCircleIcon size={22} aria-hidden />
+              <p className="flex items-center gap-2.5 rounded-panel border border-accent/25 bg-accent-soft p-4 font-medium text-accent-text">
+                <CheckCircleIcon size={22} weight="fill" aria-hidden className="shrink-0" />
                 {t("sign_in.signed_in_as", { name })}
               </p>
             )}
@@ -151,13 +165,13 @@ export function SignIn() {
             >
               {t("sign_in.other_ways")}
               <CaretDownIcon
-                size={18}
+                size={16}
                 aria-hidden
                 className={`transition-transform duration-200 ease-token ${otherOpen ? "rotate-180" : ""}`}
               />
             </Button>
             {otherOpen && (
-              <div id="other-options" className="flex flex-col gap-2">
+              <div id="other-options" className="card-panel flex flex-col gap-2.5 p-4">
                 <label className="flex cursor-pointer items-center gap-3 font-medium">
                   <input
                     type="radio"
@@ -171,10 +185,10 @@ export function SignIn() {
                   {t("sign_in.cookies_file_label")}
                 </label>
                 <p className="pl-8 text-caption text-muted">{t("sign_in.cookies_file_help")}</p>
-                <div className="flex items-center gap-3 pl-8">
+                <div className="mt-1 flex flex-wrap items-center gap-3 pl-8">
                   {cookiesFile && (
-                    <span className="selectable flex min-w-0 items-center gap-2 truncate font-mono text-caption">
-                      <FileTextIcon size={18} aria-hidden className="shrink-0" />
+                    <span className="selectable flex min-w-0 items-center gap-2 truncate font-mono text-caption text-text">
+                      <FileTextIcon size={18} aria-hidden className="shrink-0 text-muted" />
                       <span className="truncate">{cookiesFile}</span>
                     </span>
                   )}

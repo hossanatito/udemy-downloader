@@ -1,11 +1,16 @@
-import { ArrowSquareOutIcon, FolderIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, FolderIcon, MonitorIcon, MoonIcon, SunIcon, type Icon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { About as AboutData, Quality, Settings as SettingsData, Theme } from "../bridge/types";
+import { AppLogo } from "../components/AppLogo";
 import { Button, Field, Screen, Select, Skeleton, Title } from "../components/ui";
 import { t } from "../copy";
 import { useApp } from "../state/context";
 
-const THEMES: Theme[] = ["system", "light", "dark"];
+const THEMES: { value: Theme; icon: Icon }[] = [
+  { value: "system", icon: MonitorIcon },
+  { value: "light", icon: SunIcon },
+  { value: "dark", icon: MoonIcon },
+];
 const QUALITIES: Quality[] = ["best", "1080", "720", "480"];
 
 /** Settings save as they change, so the only way out is Back. */
@@ -37,55 +42,60 @@ export function Settings() {
         </>
       }
     >
-      <div className="flex max-w-[560px] flex-col gap-8">
+      <div className="flex max-w-[600px] flex-col gap-7">
         <Title>{t("settings.title")}</Title>
 
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 font-medium text-heading">{t("settings.theme")}</legend>
-          <div className="inline-flex w-fit gap-1 rounded-control bg-surface p-1">
-            {THEMES.map((theme) => (
-              <label
-                key={theme}
-                className={`flex h-9 cursor-pointer items-center rounded-[6px] px-4 transition duration-200 ease-token has-[:focus-visible]:shadow-[var(--focus-ring)] ${
-                  settings.theme === theme ? "bg-bg font-medium shadow-[0_1px_2px_rgb(9_9_11/0.12)]" : "text-muted"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="theme"
-                  value={theme}
-                  className="sr-only"
-                  checked={settings.theme === theme}
-                  onChange={() => void save({ theme })}
-                />
-                {t(`settings.theme_${theme}`)}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <div className="card-panel flex flex-col gap-6 p-5">
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 font-medium text-heading">{t("settings.theme")}</legend>
+            <div className="inline-flex w-fit gap-1 rounded-control border border-divider bg-bg p-1">
+              {THEMES.map(({ value: theme, icon: ThemeIcon }) => (
+                <label
+                  key={theme}
+                  className={`flex h-9 cursor-pointer items-center gap-2 rounded-[6px] px-3.5 text-caption transition duration-150 ease-token has-[:focus-visible]:shadow-[var(--focus-ring)] ${
+                    settings.theme === theme
+                      ? "bg-surface font-medium text-text shadow-[0_1px_2px_rgb(9_9_11/0.1)]"
+                      : "text-muted hover:text-text"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="theme"
+                    value={theme}
+                    className="sr-only"
+                    checked={settings.theme === theme}
+                    onChange={() => void save({ theme })}
+                  />
+                  <ThemeIcon size={16} aria-hidden />
+                  {t(`settings.theme_${theme}`)}
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
-        <Field id="default-folder-label" label={t("settings.folder")}>
-          <div className="flex gap-3">
-            <span className="selectable flex h-10 min-w-0 flex-1 items-center gap-2 rounded-control border border-strong px-3">
-              <FolderIcon size={20} aria-hidden className="shrink-0" />
-              <span className="truncate" title={settings.folder}>
-                {settings.folder}
+          <Field id="default-folder-label" label={t("settings.folder")}>
+            <div className="flex gap-2.5">
+              <span className="selectable flex h-10 min-w-0 flex-1 items-center gap-2 rounded-control border border-strong bg-bg px-3">
+                <FolderIcon size={18} aria-hidden className="shrink-0 text-muted" />
+                <span className="truncate text-caption" title={settings.folder}>
+                  {settings.folder}
+                </span>
               </span>
-            </span>
-            <Button aria-describedby="default-folder-label" onClick={() => void changeFolder()}>
-              {t("course.folder_change")}
-            </Button>
-          </div>
-        </Field>
+              <Button aria-describedby="default-folder-label" onClick={() => void changeFolder()}>
+                {t("course.folder_change")}
+              </Button>
+            </div>
+          </Field>
 
-        <Field label={t("settings.quality")}>
-          <Select
-            label={t("settings.quality")}
-            value={settings.quality}
-            onChange={(quality) => void save({ quality })}
-            options={QUALITIES.map((quality) => ({ value: quality, label: t(`course.quality_${quality}`) }))}
-          />
-        </Field>
+          <Field label={t("settings.quality")}>
+            <Select
+              label={t("settings.quality")}
+              value={settings.quality}
+              onChange={(quality) => void save({ quality })}
+              options={QUALITIES.map((quality) => ({ value: quality, label: t(`course.quality_${quality}`) }))}
+            />
+          </Field>
+        </div>
 
         <div>
           <Button
@@ -114,26 +124,34 @@ export function About() {
       label={t("about.title")}
       footer={<Button onClick={() => dispatch({ type: "view", view: "settings" })}>{t("nav.back")}</Button>}
     >
-      <div className="flex max-w-[680px] flex-col gap-8">
-        <div className="flex flex-col gap-2">
-          <Title>{t("about.title")}</Title>
-          <p className="font-medium text-heading">{t("app.name")}</p>
-          {about ? (
-            <p className="text-muted">{t("about.version", { version: about.version })}</p>
-          ) : (
-            <Skeleton className="h-5 w-28" />
-          )}
-          <p className="text-muted">{t("app.disclaimer")}</p>
+      <div className="flex max-w-[680px] flex-col gap-7">
+        <Title>{t("about.title")}</Title>
+
+        <div className="card-elevated flex items-start gap-4 p-5">
+          <AppLogo size={48} />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <p className="font-semibold tracking-[-0.015em] text-heading">{t("app.name")}</p>
+              {about ? (
+                <span className="rounded-full bg-accent-soft px-2.5 py-0.5 font-mono text-caption font-medium text-accent-text">
+                  {t("about.version", { version: about.version })}
+                </span>
+              ) : (
+                <Skeleton className="h-5 w-24" />
+              )}
+            </div>
+            <p className="text-caption text-muted">{t("app.disclaimer")}</p>
+          </div>
         </div>
 
         <section aria-labelledby="tools-label" className="flex flex-col gap-2">
           <h2 id="tools-label" className="font-semibold text-heading">
             {t("about.tools_label")}
           </h2>
-          <ul className="flex flex-col divide-y divide-divider rounded-panel bg-surface px-4">
+          <ul className="card-elevated flex flex-col divide-y divide-divider overflow-hidden">
             {about
               ? about.tools.map((tool) => (
-                  <li key={tool.name} className="flex flex-col gap-1 py-3">
+                  <li key={tool.name} className="flex flex-col gap-1 px-4 py-3">
                     <span>
                       {t("about.tool_row", { name: tool.name, version: tool.version, licence: tool.licence })}
                     </span>
@@ -153,7 +171,7 @@ export function About() {
                   </li>
                 ))
               : [0, 1, 2].map((index) => (
-                  <li key={index} className="py-4">
+                  <li key={index} className="px-4 py-4">
                     <Skeleton className="h-5 w-2/3" />
                   </li>
                 ))}

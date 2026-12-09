@@ -9,6 +9,7 @@ error catalogue (docs/gui/errors.md) instead of raising, so the page can show th
 with an underscore are hidden from the page (pywebview doesn't expose them).
 """
 
+import base64
 import json
 import logging
 import os
@@ -38,7 +39,7 @@ from udemy_downloader.Udemy import Udemy
 
 logger = logging.getLogger(f"{LOGGER_NAME}.gui")
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 # at most this many batches of events a second reach the page
 EVENTS_PER_SECOND = 10
 LOGS_KEPT = 20
@@ -363,12 +364,40 @@ class Bridge:
         return {
             "title": udemy.course_title,
             "url": udemy.config.course_url,
+            "image": self._fetch_course_image(udemy),
             "chapters": chapters,
             "lecture_count": sum(len(chapter["lectures"]) for chapter in chapters),
             "protected_count": protected,
             "caption_languages": [{"code": code, "label": languages[code]} for code in codes],
             "default_caption_language": default,
         }
+
+    @staticmethod
+    def _fetch_course_image(udemy: Udemy) -> str | None:
+        """Fetch the course cover image as a data URI so the page displays it under its strict img-src CSP."""
+        image_url = getattr(udemy, "course_image", None)
+        if not isinstance(image_url, str) or not image_url.startswith("https://"):
+            return None
+        try:
+            response = udemy.session._get(image_url)
+            if not getattr(response, "ok", False):
+                return None
+            content = getattr(response, "content", b"")
+            if not content or len(content) > 1_500_000:
+                return None
+            headers = getattr(response, "headers", None) or {}
+            content_type = ""
+            for key, value in headers.items():
+                if str(key).lower() == "content-type":
+                    content_type = str(value).split(";", 1)[0].strip().lower()
+                    break
+            if content_type and not content_type.startswith("image/"):
+                return None
+            mime = content_type if content_type.startswith("image/") else "image/jpeg"
+            return f"data:{mime};base64,{base64.b64encode(content).decode('ascii')}"
+        except Exception as error:  # noqa: BLE001 - thumbnail is decorative; never fail load_course
+            logger.debug("Couldn't fetch course image %s: %s", image_url, error)
+            return None
 
     # --- folders -----------------------------------------------------------------------------------------------
 

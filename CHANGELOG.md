@@ -5,6 +5,23 @@ All notable changes to this project are documented here. The format is based on
 
 ## Unreleased
 
+## 1.4.1 - 2026-12-09
+
+### Added
+
+-   Bespoke geometric app logo (`gui/public/icon.svg`, `docs/gui/icon/icon.ico`, `docs/gui/icon/icon-256.png`)
+    integrated into the desktop app header, startup frame, and About screen.
+-   Course cover image fetching via Udemy's API (`image_480x270` / `image_240x135`), delivered through the Python
+    bridge as a `data:` URI (preserving the strict WebView CSP) and displayed on the Course, Download, and Done
+    screens.
+
+### Changed
+
+-   Redesigned desktop app UI with elevated surface cards, a connected step indicator, tactile button and row
+    micro-interactions, `tabular-nums` alignment, and fresh light/dark screenshots.
+-   Cleaned and reorganized `README.md`, removing carried-over upstream fork text and adding theme-aware app
+    screenshots.
+
 ## 1.4.0 - 2026-12-09
 
 First release of **YouDemall Offline**, the Windows 10 and 11 (64-bit) desktop app for non-technical users, packaged

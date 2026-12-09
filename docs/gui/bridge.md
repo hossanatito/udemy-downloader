@@ -52,7 +52,8 @@ page as `window.pywebview.api`. This page is the contract between the two. The T
 - **settings**: `browser`, `cookies_file`, `folder`, `quality` (`best`, `1080`, `720`, `480`),
   `caption_language`, `save_videos`, `save_captions`, `save_files`, `save_quizzes`, `h265`, `parallel` (1 to 10),
   `numbering`, `theme` (`system`, `light`, `dark`).
-- **course**: `title`, `url`, `lecture_count`, `protected_count`, `caption_languages` (`[{code, label}]`),
+- **course**: `title`, `url`, `image` (a `data:` URI of the course cover image, or `null` if unavailable),
+  `lecture_count`, `protected_count`, `caption_languages` (`[{code, label}]`),
   `default_caption_language`, and `chapters`: `[{index, title, lectures: [{key, title, kind, protected}]}]`.
   A chapter's `index` is the parser's `chapter_index`, which also counts the lectures before it: it is an id,
   not the chapter's number. The page numbers chapters by their position.

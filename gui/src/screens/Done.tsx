@@ -1,4 +1,11 @@
-import { ArrowClockwiseIcon, CheckCircleIcon, FolderOpenIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import {
+  ArrowClockwiseIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  FolderOpenIcon,
+  LockIcon,
+  WarningCircleIcon,
+} from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { BridgeError } from "../bridge/types";
 import { Button, ErrorMessage, Screen, Title } from "../components/ui";
@@ -10,9 +17,11 @@ import { useApp } from "../state/context";
 export function Done() {
   const { bridge, state, dispatch } = useApp();
   const result = state.result;
+  const course = state.course;
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<BridgeError | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [imageBroken, setImageBroken] = useState(false);
 
   useEffect(() => {
     if (!copied) return;
@@ -22,6 +31,7 @@ export function Done() {
 
   if (!result) return null;
   const failed = result.failed;
+  const showImage = Boolean(course?.image && !imageBroken);
 
   async function copyDetails() {
     await bridge.copy_details();
@@ -35,10 +45,10 @@ export function Done() {
   }
 
   const counts = [
-    { key: "done.saved", count: result.downloaded, tone: "text-accent-text" },
-    { key: "done.already", count: result.already_present, tone: "text-text" },
-    { key: "done.protected", count: result.protected, tone: "text-muted" },
-    { key: "done.failed", count: failed.length, tone: "text-danger" },
+    { key: "done.saved", count: result.downloaded, tone: "text-accent-text", icon: CheckCircleIcon, fill: true },
+    { key: "done.already", count: result.already_present, tone: "text-text", icon: CheckIcon, fill: false },
+    { key: "done.protected", count: result.protected, tone: "text-muted", icon: LockIcon, fill: false },
+    { key: "done.failed", count: failed.length, tone: "text-danger", icon: WarningCircleIcon, fill: true },
   ].filter((item) => item.count > 0 || item.key === "done.saved");
 
   return (
@@ -66,30 +76,48 @@ export function Done() {
         </>
       }
     >
-      <div className="flex max-w-[760px] flex-col gap-8">
-        <div className="flex flex-col gap-3">
-          <Title>{result.cancelled ? t("done.title_stopped") : t("done.title")}</Title>
-          {result.cancelled && <p className="text-muted">{t("done.stopped_help")}</p>}
-          <p className="selectable flex min-w-0 items-center gap-2 text-muted">
-            <span className="truncate" title={result.folder}>
-              {result.folder}
-            </span>
-            {result.run_bytes > 0 && (
-              <span className="shrink-0 font-mono text-caption">
-                {t("download.size", { size: formatSize(result.run_bytes) })}
+      <div className="flex max-w-[780px] flex-col gap-7">
+        <div className="card-elevated flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:gap-5">
+          {showImage && (
+            <div className="aspect-video w-full shrink-0 overflow-hidden rounded-control border border-divider bg-surface sm:w-44">
+              <img
+                src={course!.image!}
+                alt=""
+                onError={() => setImageBroken(true)}
+                className="size-full object-cover"
+              />
+            </div>
+          )}
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <Title>{result.cancelled ? t("done.title_stopped") : t("done.title")}</Title>
+            {course?.title && <p className="truncate font-medium text-text">{course.title}</p>}
+            {result.cancelled && <p className="text-caption text-muted">{t("done.stopped_help")}</p>}
+            <p className="selectable mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted">
+              <span className="truncate" title={result.folder}>
+                {result.folder}
               </span>
-            )}
-          </p>
+              {result.run_bytes > 0 && (
+                <span className="shrink-0 font-mono tabular-nums">
+                  {t("download.size", { size: formatSize(result.run_bytes) })}
+                </span>
+              )}
+            </p>
+          </div>
         </div>
 
-        <ul className="flex flex-wrap gap-x-10 gap-y-4">
-          {counts.map((item) => (
-            <li key={item.key} className={`flex items-center gap-2 text-heading font-medium ${item.tone}`}>
-              {item.key === "done.saved" && <CheckCircleIcon size={22} aria-hidden />}
-              {item.key === "done.failed" && <WarningCircleIcon size={22} aria-hidden />}
-              {t(item.key, { count: item.count })}
-            </li>
-          ))}
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {counts.map((item) => {
+            const Icon = item.icon;
+            return (
+              <li
+                key={item.key}
+                className={`card-panel flex items-center gap-2.5 px-4 py-3.5 text-heading font-medium tabular-nums ${item.tone}`}
+              >
+                <Icon size={20} weight={item.fill ? "fill" : "regular"} aria-hidden className="shrink-0" />
+                <span>{t(item.key, { count: item.count })}</span>
+              </li>
+            );
+          })}
         </ul>
 
         {error && <ErrorMessage error={error} onAction={() => void retryFailed()} />}
@@ -99,9 +127,9 @@ export function Done() {
             <h2 id="failed-label" className="font-semibold text-heading">
               {t("done.failed_label")}
             </h2>
-            <ul className="flex flex-col divide-y divide-divider rounded-panel bg-surface px-4">
+            <ul className="card-elevated flex flex-col divide-y divide-divider overflow-hidden">
               {failed.map((lecture, index) => (
-                <li key={lecture.key ?? index} className="flex flex-col gap-1 py-3">
+                <li key={lecture.key ?? index} className="flex flex-col gap-1 px-4 py-3">
                   <span className="font-medium">{lecture.title}</span>
                   {lecture.reason && <span className="text-caption text-danger">{reasonText(lecture.reason)}</span>}
                 </li>
@@ -114,7 +142,7 @@ export function Done() {
           <Button variant="link" onClick={() => void copyDetails()}>
             {t("done.copy_details")}
           </Button>
-          <span role="status" className="text-caption text-accent-text">
+          <span role="status" className="text-caption font-medium text-accent-text">
             {copied ? t("done.copied") : ""}
           </span>
         </div>

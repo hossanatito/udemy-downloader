@@ -214,6 +214,26 @@ def test_a_loaded_course_lists_its_chapters_and_protected_lectures(setup):
     ]
     assert [language["code"] for language in course["caption_languages"]] == ["de", "en"]
     assert course["default_caption_language"] in ("de", "en")
+    assert course["image"] is None
+
+
+def test_a_loaded_course_fetches_its_cover_image_as_a_data_uri(setup, load_json_fixture):
+    import base64
+
+    bridge, _ui, routes = setup
+    info = load_json_fixture("course_info.json")
+    image_url = "https://img-c.udemycdn.com/course/480x270/900001_example.jpg"
+    raw = b"\xff\xd8\xff\xe0fakejpeg"
+    info["results"][0]["image_480x270"] = image_url
+    for url in list(routes):
+        if "subscribed-courses" in url:
+            routes[url] = FakeResponse(json_data=info)
+    routes[image_url] = FakeResponse(content=raw, headers={"Content-Type": "image/jpeg"})
+
+    course = loaded(bridge)
+
+    expected = f"data:image/jpeg;base64,{base64.b64encode(raw).decode('ascii')}"
+    assert course["image"] == expected
 
 
 def test_a_link_that_isnt_a_course(setup):

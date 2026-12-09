@@ -89,6 +89,45 @@ textarea,
   overflow: hidden;
 }
 
+/* restrained step entrance: crisp 180ms settle, disabled automatically under reduced-motion */
+@keyframes screen-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.screen-enter {
+  animation: screen-enter 180ms var(--ease) both;
+}
+
+/* subtle surface elevation that respects light and dark themes */
+.card-panel {
+  background: var(--surface);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-panel);
+}
+
+:root[data-theme="light"] .card-elevated {
+  background: #ffffff;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-panel);
+  box-shadow:
+    0 1px 2px rgb(9 9 11 / 0.04),
+    0 4px 12px -4px rgb(9 9 11 / 0.06);
+}
+
+:root[data-theme="dark"] .card-elevated {
+  background: var(--surface);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-panel);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -99,5 +138,6 @@ textarea,
 }
 
 dialog::backdrop {
-  background: rgb(9 9 11 / 0.45);
+  background: rgb(9 9 11 / 0.48);
+  backdrop-filter: blur(2px);
 }
