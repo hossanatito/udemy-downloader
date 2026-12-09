@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
 import { connect } from "./bridge";
 import type { Bridge, Theme } from "./bridge/types";
+import { AppLogo } from "./components/AppLogo";
 import { OfflineBanner, TopBar, UpdateBanner } from "./components/TopBar";
 import { Dialog, Skeleton } from "./components/ui";
 import { t } from "./copy";
@@ -145,8 +146,13 @@ export function App() {
 function Starting() {
   return (
     <div className="flex h-full flex-col" aria-busy="true">
-      <header className="flex min-h-16 items-center border-b border-divider px-6 font-semibold">{t("app.name")}</header>
-      <div className="flex flex-col gap-4 px-4 py-8 sm:px-8">
+      <header className="border-b border-divider">
+        <div className="mx-auto flex min-h-16 max-w-[1040px] items-center gap-2.5 px-4 font-semibold tracking-[-0.015em] sm:px-8">
+          <AppLogo size={26} />
+          <span>{t("app.name")}</span>
+        </div>
+      </header>
+      <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-4 px-4 py-8 sm:px-8">
         <Skeleton className="h-7 w-40 max-w-full" />
         <Skeleton className="h-5 w-96 max-w-full" />
         <Skeleton className="mt-4 h-48 w-[640px] max-w-full rounded-panel" />

@@ -13,17 +13,18 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 export function Button({ variant = "secondary", icon: IconShown, className = "", children, ...props }: ButtonProps) {
   const look = {
-    primary: "h-10 px-4 rounded-control bg-accent text-on-accent hover:brightness-110",
-    secondary: "h-10 px-4 rounded-control border border-strong text-text hover:bg-surface",
-    link: "min-h-10 px-1 -mx-1 rounded-control text-accent-text underline-offset-4 hover:underline",
+    primary:
+      "h-10 px-4 rounded-control bg-accent text-on-accent shadow-[0_1px_2px_rgb(9_9_11/0.12)] hover:-translate-y-px hover:brightness-110 active:translate-y-0",
+    secondary: "h-10 px-4 rounded-control border border-strong bg-bg text-text hover:bg-surface active:translate-y-px",
+    link: "min-h-10 px-1.5 -mx-1.5 rounded-control text-accent-text underline-offset-4 hover:underline",
   }[variant];
   return (
     <button
       type="button"
-      className={`inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap font-medium transition duration-200 ease-token active:translate-y-px disabled:pointer-events-none disabled:opacity-50 ${look} ${className}`}
+      className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap font-medium transition duration-150 ease-token disabled:pointer-events-none disabled:opacity-50 ${look} ${className}`}
       {...props}
     >
-      {IconShown && <IconShown size={20} aria-hidden />}
+      {IconShown && <IconShown size={18} aria-hidden />}
       {children}
     </button>
   );
@@ -50,23 +51,23 @@ export function Checkbox({
   }, [indeterminate]);
   return (
     <label
-      className={`flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-3 ${disabled ? "text-disabled" : ""}`}
+      className={`flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-3 ${disabled ? "cursor-default text-disabled" : ""}`}
     >
       <span className="relative grid size-5 shrink-0 place-items-center">
         <input
           ref={ref}
           type="checkbox"
           aria-describedby={describedBy}
-          className="peer size-5 cursor-pointer appearance-none rounded-[6px] border border-strong bg-bg transition duration-200 ease-token checked:border-accent checked:bg-accent"
+          className="peer size-5 cursor-pointer appearance-none rounded-[6px] border border-strong bg-bg transition duration-150 ease-token hover:border-accent checked:border-accent checked:bg-accent"
           checked={checked}
           disabled={disabled}
           onChange={(event) => onChange(event.target.checked)}
         />
         <CheckIcon
-          size={14}
+          size={13}
           weight="bold"
           aria-hidden
-          className="pointer-events-none absolute text-on-accent opacity-0 peer-checked:opacity-100"
+          className="pointer-events-none absolute text-on-accent opacity-0 transition-opacity duration-150 peer-checked:opacity-100"
         />
       </span>
       <span className="min-w-0">{label}</span>
@@ -94,7 +95,7 @@ export function Select<T extends string>({
       <select
         aria-label={label}
         aria-describedby={describedBy}
-        className="h-10 w-full cursor-pointer appearance-none rounded-control border border-strong bg-bg pr-10 pl-3 text-text"
+        className="h-10 w-full cursor-pointer appearance-none rounded-control border border-strong bg-bg pr-10 pl-3 text-text transition-colors duration-150 ease-token hover:bg-surface"
         value={value}
         onChange={(event) => onChange(event.target.value as T)}
       >
@@ -104,7 +105,11 @@ export function Select<T extends string>({
           </option>
         ))}
       </select>
-      <CaretDownIcon size={18} aria-hidden className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2" />
+      <CaretDownIcon
+        size={16}
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted"
+      />
     </span>
   );
 }
@@ -147,7 +152,7 @@ export function ProgressBar({ value, label, thin }: { value: number | null; labe
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={value == null ? undefined : Math.round(percent)}
-      className={`w-full overflow-hidden rounded-full bg-track ${thin ? "h-1" : "h-2"}`}
+      className={`w-full overflow-hidden rounded-full bg-track ${thin ? "h-1.5" : "h-2"}`}
     >
       <div
         className="h-full rounded-full bg-accent transition-[width] duration-200 ease-token"
@@ -161,11 +166,11 @@ export function ProgressBar({ value, label, thin }: { value: number | null; labe
 export function ErrorMessage({ error, onAction }: { error: BridgeError; onAction?: () => void }) {
   const text = errorText(error);
   return (
-    <div role="alert" className="flex gap-3 rounded-panel bg-danger-soft p-4 text-text">
-      <WarningCircleIcon size={22} aria-hidden className="mt-px shrink-0 text-danger" />
+    <div role="alert" className="flex gap-3 rounded-panel border border-danger/20 bg-danger-soft p-4 text-text">
+      <WarningCircleIcon size={22} weight="fill" aria-hidden className="mt-px shrink-0 text-danger" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className="font-medium text-danger">{text.what}</p>
-        <p>{text.next}</p>
+        <p className="font-semibold text-danger">{text.what}</p>
+        <p className="text-caption">{text.next}</p>
         {text.button && onAction && (
           <div className="mt-2">
             <Button onClick={onAction}>{text.button}</Button>
@@ -228,9 +233,9 @@ export function Dialog({
         event.preventDefault();
         onKeep();
       }}
-      className="m-auto w-[440px] max-w-[calc(100vw-48px)] rounded-panel bg-surface p-6 text-text shadow-[0_16px_48px_rgb(9_9_11/0.25)]"
+      className="m-auto w-[440px] max-w-[calc(100vw-48px)] rounded-panel border border-divider bg-surface p-6 text-text shadow-[0_20px_56px_rgb(9_9_11/0.28)]"
     >
-      <h2 id={titleId} className="font-semibold text-heading">
+      <h2 id={titleId} className="font-semibold tracking-[-0.01em] text-heading">
         {title}
       </h2>
       <p id={bodyId} className="mt-2 text-muted">
@@ -244,7 +249,7 @@ export function Dialog({
           type="button"
           autoFocus
           onClick={onKeep}
-          className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-control bg-accent px-4 whitespace-nowrap font-medium text-on-accent transition duration-200 ease-token hover:brightness-110 active:translate-y-px disabled:pointer-events-none disabled:opacity-50"
+          className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-control bg-accent px-4 whitespace-nowrap font-medium text-on-accent shadow-[0_1px_2px_rgb(9_9_11/0.12)] transition duration-150 ease-token hover:-translate-y-px hover:brightness-110 active:translate-y-0 disabled:pointer-events-none disabled:opacity-50"
         >
           {keep}
         </button>
@@ -268,15 +273,15 @@ export function Screen({
   return (
     <>
       {top && (
-        <div className="border-b border-divider">
-          <div className="mx-auto w-full max-w-[1040px] px-4 pt-6 pb-5 sm:px-8 sm:pt-8 sm:pb-6">{top}</div>
+        <div className="border-b border-divider bg-bg">
+          <div className="mx-auto w-full max-w-[1040px] px-4 pt-5 pb-5 sm:px-8 sm:pt-6 sm:pb-5">{top}</div>
         </div>
       )}
       <main aria-label={label} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1040px] px-4 py-6 sm:px-8 sm:py-8">{children}</div>
+        <div className="screen-enter mx-auto w-full max-w-[1040px] px-4 py-6 sm:px-8 sm:py-8">{children}</div>
       </main>
-      <footer className="border-t border-divider">
-        <div className="mx-auto flex w-full max-w-[1040px] flex-wrap items-center gap-3 px-4 py-4 sm:px-8">
+      <footer className="border-t border-divider bg-bg">
+        <div className="mx-auto flex w-full max-w-[1040px] flex-wrap items-center gap-3 px-4 py-3.5 sm:px-8">
           {footer}
         </div>
       </footer>
@@ -292,7 +297,7 @@ export function Title({ children, aside }: { children: ReactNode; aside?: ReactN
   }, []);
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-      <h1 ref={ref} tabIndex={-1} className="font-semibold text-title">
+      <h1 ref={ref} tabIndex={-1} className="font-semibold tracking-[-0.02em] text-title">
         {children}
       </h1>
       {aside}

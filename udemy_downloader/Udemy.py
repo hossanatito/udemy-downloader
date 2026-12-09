@@ -87,6 +87,7 @@ class Udemy:
         self.portal_name: str | None = None
         self.course_title: str | None = None
         self.course_slug: str | None = None
+        self.course_image: str | None = None
         self.summary: dict = self._empty_summary()
 
         self.paths = AppPaths.from_base(config.base_dir, config.out)
@@ -290,6 +291,12 @@ class Udemy:
 
             self.course_title = sanitize_filename(course_info["title"])
             self.course_slug = course_info.get("published_title")
+            self.course_image = (
+                course_info.get("image_480x270")
+                or course_info.get("image_750x422")
+                or course_info.get("image_240x135")
+                or None
+            )
             self.logger.info(f"> Successfully fetched course '{self.course_title}'")
 
     def get_course_content(self) -> None:
@@ -314,6 +321,7 @@ class Udemy:
         course_data["course_id"] = self.course_id
         course_data["course_title"] = self.course_title
         course_data["course_slug"] = self.course_slug
+        course_data["course_image"] = self.course_image
         course_data["portal_name"] = self.portal_name
 
         with (self.saved_dir / "course_content.json").open(mode="w", encoding="utf8") as f:
@@ -327,6 +335,7 @@ class Udemy:
         self.portal_name = self.course_data.get("portal_name")
         self.course_title = self.course_data.get("course_title")
         self.course_slug = self.course_data.get("course_slug")
+        self.course_image = self.course_data.get("course_image")
 
     def save_parsed_file(self) -> None:
         with (self.saved_dir / "_udemy.json").open(mode="w", encoding="utf8") as f:

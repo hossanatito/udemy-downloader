@@ -48,9 +48,11 @@ export function chaptersOf(lectures: LectureRow[], courseChapters: number[]) {
 export function Download() {
   const { bridge, state, dispatch } = useApp();
   const download = state.download;
+  const course = state.course;
   const [askCancel, setAskCancel] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [announced, setAnnounced] = useState("");
+  const [imageBroken, setImageBroken] = useState(false);
   const lastAnnounce = useRef({ done: 0, at: 0 });
 
   useEffect(() => {
@@ -72,7 +74,7 @@ export function Download() {
     }
   }, [done, total, download]);
 
-  const courseChapters = useMemo(() => state.course?.chapters.map((chapter) => chapter.index) ?? [], [state.course]);
+  const courseChapters = useMemo(() => course?.chapters.map((chapter) => chapter.index) ?? [], [course]);
   const chapters = useMemo(
     () => chaptersOf(download?.lectures ?? [], courseChapters),
     [download?.lectures, courseChapters],
@@ -90,21 +92,37 @@ export function Download() {
   const title = download.paused && !running ? t("download.paused_title") : t("download.title");
   const overall = total ? (100 * done) / total : 0;
   const left = timeLeft(download, now);
+  const showImage = Boolean(course?.image && !imageBroken);
 
   return (
     <Screen
       label={t("download.title")}
       top={
-        <div className="flex flex-col gap-3">
-          <Title aside={left && <span className="text-muted">{left}</span>}>{title}</Title>
-          <ProgressBar value={overall} label={t("download.overall", { done, total })} />
-          <div className="flex justify-between gap-4 text-muted">
-            <span>{t("download.overall", { done, total })}</span>
-            <span className="font-mono text-caption">
-              {t("download.size", { size: formatSize(download.runBytes) })}
-            </span>
+        <div className="flex flex-col gap-3.5">
+          <div className="flex items-center gap-4">
+            {showImage && (
+              <div className="hidden aspect-video w-24 shrink-0 overflow-hidden rounded-control border border-divider bg-surface sm:block">
+                <img
+                  src={course!.image!}
+                  alt=""
+                  onError={() => setImageBroken(true)}
+                  className="size-full object-cover"
+                />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <Title aside={left && <span className="text-caption text-muted tabular-nums">{left}</span>}>
+                {title}
+              </Title>
+              {course?.title && <p className="mt-0.5 truncate text-caption text-muted">{course.title}</p>}
+            </div>
           </div>
-          <p aria-live="polite" className="min-h-6 font-medium text-warning empty:min-h-0">
+          <ProgressBar value={overall} label={t("download.overall", { done, total })} />
+          <div className="flex justify-between gap-4 text-caption text-muted tabular-nums">
+            <span>{t("download.overall", { done, total })}</span>
+            <span className="font-mono">{t("download.size", { size: formatSize(download.runBytes) })}</span>
+          </div>
+          <p aria-live="polite" className="min-h-6 font-medium text-warning empty:hidden">
             {pausing ? t("download.pausing") : ""}
           </p>
           <p aria-live="polite" className="sr-only">
@@ -114,7 +132,7 @@ export function Download() {
       }
       footer={
         <>
-          <p className="flex-1 text-muted">{download.error ? "" : t("download.awake")}</p>
+          <p className="flex-1 text-caption text-muted">{download.error ? "" : t("download.awake")}</p>
           {!download.error &&
             (download.paused ? (
               <Button icon={PlayIcon} onClick={() => void bridge.resume()}>
@@ -129,7 +147,7 @@ export function Download() {
         </>
       }
     >
-      <div className="flex flex-col gap-8">
+      <div className="flex flex-col gap-7">
         {download.error && (
           <ErrorMessage
             error={download.error}
@@ -144,13 +162,13 @@ export function Download() {
           />
         )}
 
-        <div className="flex flex-col gap-8">
+        <div className="flex flex-col gap-6">
           {chapters.map((chapter) => (
-            <section key={chapter.index} aria-labelledby={`chapter-${chapter.index}`}>
-              <h2 id={`chapter-${chapter.index}`} className="mb-1 font-semibold text-heading">
+            <section key={chapter.index} aria-labelledby={`chapter-${chapter.index}`} className="flex flex-col gap-2">
+              <h2 id={`chapter-${chapter.index}`} className="font-semibold text-heading">
                 {t("course.chapter_row", { number: chapter.number, title: chapter.title })}
               </h2>
-              <ul className="flex flex-col divide-y divide-divider">
+              <ul className="card-elevated flex flex-col divide-y divide-divider overflow-hidden">
                 {chapter.lectures.map((lecture) => (
                   <Lecture key={lecture.key} lecture={lecture} />
                 ))}
@@ -177,32 +195,38 @@ export function Download() {
 }
 
 function Lecture({ lecture }: { lecture: LectureRow }) {
+  const active = lecture.status === "downloading";
   return (
-    <li id={`lecture-${lecture.key}`} className="flex flex-col gap-2 py-3">
+    <li
+      id={`lecture-${lecture.key}`}
+      className={`flex flex-col gap-2 px-4 py-3 transition-colors duration-150 ease-token ${
+        active ? "bg-accent-soft/50" : ""
+      }`}
+    >
       <div className="flex items-center justify-between gap-6">
-        <span className="min-w-0 truncate">{lecture.title}</span>
+        <span className={`min-w-0 truncate ${active ? "font-medium text-text" : ""}`}>{lecture.title}</span>
         <Status lecture={lecture} />
       </div>
-      {lecture.status === "downloading" && <ProgressBar thin value={lecture.percent} label={lecture.title} />}
+      {active && <ProgressBar thin value={lecture.percent} label={lecture.title} />}
     </li>
   );
 }
 
 function Status({ lecture }: { lecture: LectureRow }) {
-  const line = "flex shrink-0 items-center gap-2 text-right";
+  const line = "flex shrink-0 items-center gap-2 text-right text-caption";
   switch (lecture.status) {
     case "waiting":
       return (
         <span className={`${line} text-muted`}>
-          <ClockIcon size={20} aria-hidden />
+          <ClockIcon size={18} aria-hidden />
           {t("download.status_waiting")}
         </span>
       );
     case "downloading":
       return (
-        <span className={`${line} font-medium`}>
+        <span className={`${line} font-medium text-accent-text`}>
           {lecture.speed != null && (
-            <span className="font-mono text-caption font-normal text-muted">
+            <span className="font-mono font-normal text-muted tabular-nums">
               {t("download.speed", { speed: formatSize(lecture.speed) })}
             </span>
           )}
@@ -212,28 +236,28 @@ function Status({ lecture }: { lecture: LectureRow }) {
     case "done":
       return (
         <span className={`${line} text-accent-text`}>
-          <CheckCircleIcon size={20} aria-hidden />
+          <CheckCircleIcon size={18} weight="fill" aria-hidden />
           {t("download.status_done")}
         </span>
       );
     case "already":
       return (
         <span className={`${line} text-muted`}>
-          <CheckIcon size={20} aria-hidden />
+          <CheckIcon size={18} aria-hidden />
           {t("download.status_already")}
         </span>
       );
     case "protected":
       return (
         <span className={`${line} text-muted`}>
-          <LockIcon size={20} aria-hidden />
+          <LockIcon size={18} aria-hidden />
           {t("download.status_protected")}
         </span>
       );
     case "stopped":
       return (
         <span className={`${line} text-muted`}>
-          <MinusCircleIcon size={20} aria-hidden />
+          <MinusCircleIcon size={18} aria-hidden />
           {t("download.status_stopped")}
         </span>
       );
@@ -241,14 +265,14 @@ function Status({ lecture }: { lecture: LectureRow }) {
       // nothing to save, so not a failure: the reason says why
       return (
         <span className={`${line} min-w-0 text-muted`}>
-          <InfoIcon size={20} aria-hidden className="shrink-0" />
+          <InfoIcon size={18} aria-hidden className="shrink-0" />
           <span className="min-w-0">{reasonText(lecture.reason ?? { id: "video_missing", params: {} })}</span>
         </span>
       );
     case "failed":
       return (
         <span className={`${line} min-w-0 text-danger`}>
-          <WarningCircleIcon size={20} aria-hidden className="shrink-0" />
+          <WarningCircleIcon size={18} weight="fill" aria-hidden className="shrink-0" />
           <span className="min-w-0">
             {t("download.status_failed")}
             {lecture.reason ? `: ${reasonText(lecture.reason)}` : ""}

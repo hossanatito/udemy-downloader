@@ -2,6 +2,7 @@ import { ArrowSquareOutIcon, CheckIcon, GearSixIcon, WifiSlashIcon } from "@phos
 import { t } from "../copy";
 import { useApp } from "../state/context";
 import { STEPS, type Step } from "../state/store";
+import { AppLogo } from "./AppLogo";
 import { Button } from "./ui";
 
 const NAMES: Record<Step, string> = {
@@ -26,11 +27,14 @@ export function TopBar() {
   const current = STEPS.indexOf(state.step);
   const inSettings = state.view !== "steps";
   return (
-    <header className="border-b border-divider">
-      <div className="flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 md:grid md:grid-cols-[1fr_auto_1fr] md:gap-6 md:px-6 md:py-0">
-        <span className="font-semibold">{t("app.name")}</span>
+    <header className="border-b border-divider bg-bg">
+      <div className="mx-auto flex min-h-16 max-w-[1040px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 md:grid md:grid-cols-[1fr_auto_1fr] md:gap-6 sm:px-8 md:py-0">
+        <div className="flex items-center gap-2.5">
+          <AppLogo size={26} />
+          <span className="font-semibold tracking-[-0.015em] text-text">{t("app.name")}</span>
+        </div>
         <nav aria-label={t("steps.label")} className="order-3 w-full md:order-none md:w-auto">
-          <ol className="flex flex-wrap items-center gap-x-4 gap-y-1 md:gap-6">
+          <ol className="flex flex-wrap items-center gap-x-1 gap-y-1 md:gap-x-1.5">
             {STEPS.map((step, index) => {
               const done = index < current;
               const isCurrent = index === current && !inSettings;
@@ -38,31 +42,43 @@ export function TopBar() {
               const content = (
                 <>
                   <span
-                    className={`grid size-7 place-items-center rounded-full text-caption font-medium ${
+                    className={`grid size-6 place-items-center rounded-full text-[12px] font-semibold tabular-nums transition-colors duration-200 ease-token ${
                       done
                         ? "bg-accent text-on-accent"
-                        : index === current
-                          ? "border-2 border-accent text-text"
-                          : "border border-strong text-muted"
+                        : isCurrent
+                          ? "bg-accent-soft text-accent-text ring-1 ring-inset ring-accent"
+                          : "border border-divider bg-surface text-muted"
                     }`}
                   >
-                    {done ? <CheckIcon size={16} weight="bold" aria-hidden /> : index + 1}
+                    {done ? <CheckIcon size={13} weight="bold" aria-hidden /> : index + 1}
                   </span>
-                  <span className={index === current ? "font-medium text-text" : "text-muted"}>{t(NAMES[step])}</span>
+                  <span
+                    className={`text-caption transition-colors duration-200 ease-token ${
+                      isCurrent ? "font-semibold text-text" : done ? "font-medium text-text" : "text-muted"
+                    }`}
+                  >
+                    {t(NAMES[step])}
+                  </span>
                 </>
               );
               return (
-                <li key={step} aria-current={isCurrent ? "step" : undefined}>
+                <li key={step} aria-current={isCurrent ? "step" : undefined} className="flex items-center">
+                  {index > 0 && (
+                    <span
+                      aria-hidden
+                      className={`mr-1.5 hidden h-px w-4 md:block ${done || isCurrent ? "bg-accent/50" : "bg-divider"}`}
+                    />
+                  )}
                   {open ? (
                     <button
                       type="button"
-                      className="flex h-10 items-center gap-2 rounded-control px-1 hover:underline"
+                      className="flex h-10 items-center gap-2 rounded-control px-2 transition-colors duration-150 ease-token hover:bg-surface"
                       onClick={() => dispatch({ type: "step", step })}
                     >
                       {content}
                     </button>
                   ) : (
-                    <span className="flex h-10 items-center gap-2 px-1">{content}</span>
+                    <span className="flex h-10 items-center gap-2 px-2">{content}</span>
                   )}
                 </li>
               );
@@ -76,9 +92,13 @@ export function TopBar() {
             aria-label={t("nav.settings")}
             aria-pressed={inSettings}
             onClick={() => dispatch({ type: "view", view: inSettings ? "steps" : "settings" })}
-            className={`grid size-10 place-items-center rounded-control hover:bg-surface ${inSettings ? "bg-surface" : ""}`}
+            className={`grid size-10 place-items-center rounded-control border transition-colors duration-150 ease-token ${
+              inSettings
+                ? "border-divider bg-surface text-text"
+                : "border-transparent text-muted hover:border-divider hover:bg-surface hover:text-text"
+            }`}
           >
-            <GearSixIcon size={22} aria-hidden />
+            <GearSixIcon size={20} weight={inSettings ? "fill" : "regular"} aria-hidden />
           </button>
         </div>
       </div>
@@ -93,9 +113,11 @@ export function OfflineBanner() {
   const { state } = useApp();
   if (state.online) return null;
   return (
-    <div role="status" className="flex items-center gap-3 bg-warning-soft px-6 py-3 font-medium text-warning">
-      <WifiSlashIcon size={22} aria-hidden className="shrink-0" />
-      {t("banner.offline")}
+    <div role="status" className="border-b border-divider bg-warning-soft">
+      <div className="mx-auto flex max-w-[1040px] items-center gap-3 px-4 py-2.5 text-caption font-medium text-warning sm:px-8">
+        <WifiSlashIcon size={20} aria-hidden className="shrink-0" />
+        {t("banner.offline")}
+      </div>
     </div>
   );
 }
@@ -105,15 +127,14 @@ export function UpdateBanner() {
   if (!state.update) return null;
   const { url } = state.update;
   return (
-    <div
-      role="status"
-      className="flex flex-wrap items-center justify-between gap-3 border-b border-divider bg-accent-soft px-6 py-2 text-accent-text"
-    >
-      <span className="font-medium">{t("banner.update")}</span>
-      <Button variant="link" onClick={() => void bridge.open_url(url)}>
-        {t("banner.update_get")}
-        <ArrowSquareOutIcon size={16} aria-hidden />
-      </Button>
+    <div role="status" className="border-b border-divider bg-accent-soft">
+      <div className="mx-auto flex max-w-[1040px] flex-wrap items-center justify-between gap-3 px-4 py-1.5 text-caption text-accent-text sm:px-8">
+        <span className="font-medium">{t("banner.update")}</span>
+        <Button variant="link" onClick={() => void bridge.open_url(url)}>
+          {t("banner.update_get")}
+          <ArrowSquareOutIcon size={16} aria-hidden />
+        </Button>
+      </div>
     </div>
   );
 }

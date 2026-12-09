@@ -35,6 +35,7 @@ export type CourseChapter = { index: number; title: string; lectures: CourseLect
 export type Course = {
   title: string;
   url: string;
+  image: string | null;
   chapters: CourseChapter[];
   lecture_count: number;
   protected_count: number;
