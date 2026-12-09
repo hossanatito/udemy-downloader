@@ -110,13 +110,19 @@ try {
     Copy-Item -Recurse -Force $Dist $public
     icacls $public /grant "Users:(OI)(CI)M" /T /Q | Out-Null
     $credential = New-Object System.Management.Automation.PSCredential($name, $secure)
-    # Start-Process -Credential passes on this (administrator) session's environment, whose TEMP the standard user
-    # can't write to; a real user has their own, so give this one theirs
+    # Start-Process -Credential passes on this (administrator) session's environment, whose TEMP/APPDATA/LOCALAPPDATA
+    # the standard user can't write to; a real user has their own, so give this one theirs
     $userTemp = "C:\Users\Public\ydstandard-temp"
-    New-Item -ItemType Directory -Force $userTemp | Out-Null
-    icacls $userTemp /grant "${name}:(OI)(CI)F" /Q | Out-Null
+    $userAppData = "C:\Users\Public\ydstandard-appdata\Roaming"
+    $userLocalAppData = "C:\Users\Public\ydstandard-appdata\Local"
+    foreach ($dir in $userTemp, $userAppData, $userLocalAppData) {
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        icacls $dir /grant "${name}:(OI)(CI)F" /Q | Out-Null
+    }
     $savedTemp, $savedTmp = $env:TEMP, $env:TMP
+    $savedAppData, $savedLocalAppData = $env:APPDATA, $env:LOCALAPPDATA
     $env:TEMP, $env:TMP = $userTemp, $userTemp
+    $env:APPDATA, $env:LOCALAPPDATA = $userAppData, $userLocalAppData
     $userExe = Join-Path $public "YouDemall Offline\YouDemall Offline.exe"
     foreach ($mode in "no-window", "window") {
         $file = Join-Path $public "standard-user-$mode.json"
@@ -131,6 +137,7 @@ try {
         Wait-WebView "Standard user, $mode"
     }
     $env:TEMP, $env:TMP = $savedTemp, $savedTmp
+    $env:APPDATA, $env:LOCALAPPDATA = $savedAppData, $savedLocalAppData
 } catch {
     $lines += "### Standard user", "", "Couldn't run as a standard user here: $($_.Exception.Message)", ""
     $failed += "Standard user"
