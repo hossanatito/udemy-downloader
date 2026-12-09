@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>YouDemall Offline</title>
+    <!-- tokens.css and the fonts are copied in from docs/gui/ by the PyInstaller spec -->
+    <link rel="stylesheet" href="tokens.css" />
+    <style>
+      @font-face { font-family: "Geist"; src: url("fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; }
+      @font-face { font-family: "Geist Mono"; src: url("fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; }
+      html, body { margin: 0; height: 100%; }
+      body {
+        background: var(--bg); color: var(--text); font: var(--weight-regular) var(--text-body) / 1.5 var(--font-sans);
+        display: grid; grid-template-rows: auto 1fr;
+      }
+      header { display: flex; align-items: center; height: 56px; padding: 0 24px; border-bottom: 1px solid var(--divider); }
+      header strong { font-weight: var(--weight-semibold); }
+      main { padding: 32px; max-width: 640px; }
+      h1 { font-size: var(--text-title); font-weight: var(--weight-semibold); margin: 0 0 8px; }
+      p { color: var(--text-muted); margin: 0 0 24px; }
+      ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--divider); }
+      li { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--divider); }
+      li span { font-family: var(--font-mono); color: var(--text-muted); }
+    </style>
+  </head>
+  <body>
+    <header><strong>YouDemall Offline</strong></header>
+    <main>
+      <h1>Packaging check</h1>
+      <p>This window only checks that the app can be packaged for Windows. The real app comes in Phase 2.</p>
+      <ul id="tools"></ul>
+    </main>
+    <script>
+      const dark = window.matchMedia("(prefers-color-scheme: dark)");
+      const theme = () => (document.documentElement.dataset.theme = dark.matches ? "dark" : "light");
+      theme();
+      dark.addEventListener("change", theme);
+
+      window.addEventListener("pywebviewready", async () => {
+        const list = document.getElementById("tools");
+        for (const tool of await window.pywebview.api.tools()) {
+          const [name, ...version] = tool.split(" ");
+          const item = document.createElement("li");
+          item.append(name);
+          const span = document.createElement("span");
+          span.textContent = version.join(" ");
+          item.append(span);
+          list.append(item);
+        }
+        await document.fonts.ready;
+        await window.pywebview.api.ready({
+          user_agent: navigator.userAgent,
+          geist_loaded: document.fonts.check('15px "Geist"'),
+          accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
+        });
+      });
+    </script>
+  </body>
+</html>

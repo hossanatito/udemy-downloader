@@ -1,0 +1,118 @@
+# Checks the packaged spike on a Windows runner and writes what it found to results.md and $env:GITHUB_STEP_SUMMARY.
+#   pwsh packaging/spike/check-package.ps1 -Dist "packaging/dist/YouDemall Offline" -Out results
+param([Parameter(Mandatory)] [string] $Dist, [Parameter(Mandatory)] [string] $Out)
+$ErrorActionPreference = "Stop"
+New-Item -ItemType Directory -Force $Out | Out-Null
+$Out = (Resolve-Path $Out).Path
+$failed = @()
+$lines = @("## YouDemall Offline packaging spike on $((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)", "")
+
+function Run-App([string] $exe, [string[]] $arguments) {
+    $quoted = $arguments | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $process = Start-Process -FilePath $exe -ArgumentList $quoted -PassThru -Wait
+    $clock.Stop()
+    return @{ ExitCode = $process.ExitCode; Seconds = [math]::Round($clock.Elapsed.TotalSeconds, 2) }
+}
+
+function Add-Results([string] $title, [string] $file, $run) {
+    $script:lines += "### $title", ""
+    if (-not (Test-Path $file)) {
+        $script:lines += "No results file (exit code $($run.ExitCode)).", ""
+        $script:failed += $title
+        return
+    }
+    $results = Get-Content $file -Raw | ConvertFrom-Json
+    $script:lines += "Exit code $($run.ExitCode), $($run.Seconds) s from start to exit. Administrator: $($results.administrator).", ""
+    $script:lines += "| Check | Result | Detail | Seconds |", "| ----- | ------ | ------ | ------- |"
+    foreach ($check in $results.checks.PSObject.Properties) {
+        $detail = ($check.Value.detail | ConvertTo-Json -Compress -Depth 4) -replace '\|', '/'
+        $mark = if ($check.Value.ok) { "ok" } else { "**failed**" }
+        $script:lines += "| $($check.Name) | $mark | $detail | $($check.Value.seconds) |"
+    }
+    $script:lines += ""
+    if (-not $results.ok) { $script:failed += $title }
+}
+
+# 1. size
+$bytes = (Get-ChildItem $Dist -Recurse -File | Measure-Object Length -Sum).Sum
+$zip = Join-Path $Out "YouDemall-Offline-spike.zip"
+Compress-Archive -Path $Dist -DestinationPath $zip -CompressionLevel Optimal -Force
+$lines += "### Size", "", "| What | MB |", "| ---- | -- |"
+$lines += "| Unpacked folder | $([math]::Round($bytes / 1MB, 1)) |"
+$lines += "| Zipped | $([math]::Round((Get-Item $zip).Length / 1MB, 1)) |"
+foreach ($tool in "ffmpeg.exe", "aria2c.exe", "yt-dlp.exe") {
+    $file = Get-ChildItem $Dist -Recurse -Filter $tool | Select-Object -First 1
+    $lines += "| $tool | $([math]::Round($file.Length / 1MB, 1)) |"
+}
+$lines += ""
+
+# 2. WebView2
+$key = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+$webview2 = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
+$lines += "### WebView2", "", "Runtime version: $(if ($webview2) { $webview2 } else { 'not found in the registry' })", ""
+
+# 3. from a folder with spaces and non-English characters, twice: the first start is cold
+$place = Join-Path $env:RUNNER_TEMP "Kurs wideo ü 日本 é"
+New-Item -ItemType Directory -Force $place | Out-Null
+Copy-Item -Recurse -Force $Dist $place
+$exe = Join-Path $place "YouDemall Offline\YouDemall Offline.exe"
+foreach ($n in 1, 2) {
+    $file = Join-Path $Out "self-test-$n.json"
+    $run = Run-App $exe @("--self-test", $file)
+    Add-Results "Self-test with the window, start $n" $file $run
+}
+
+# 4. as a standard (non-administrator) user
+try {
+    $name = "ydstandard"
+    $password = "Yd-" + [guid]::NewGuid().ToString("N").Substring(0, 16) + "!a1"
+    $secure = ConvertTo-SecureString $password -AsPlainText -Force
+    New-LocalUser -Name $name -Password $secure -AccountNeverExpires | Out-Null
+    Add-LocalGroupMember -Group "Users" -Member $name -ErrorAction SilentlyContinue
+    $public = "C:\Users\Public\YouDemall spike ü"
+    New-Item -ItemType Directory -Force $public | Out-Null
+    Copy-Item -Recurse -Force $Dist $public
+    icacls $public /grant "Users:(OI)(CI)M" /T /Q | Out-Null
+    $credential = New-Object System.Management.Automation.PSCredential($name, $secure)
+    $userExe = Join-Path $public "YouDemall Offline\YouDemall Offline.exe"
+    foreach ($mode in "no-window", "window") {
+        $file = Join-Path $public "standard-user-$mode.json"
+        $arguments = @("--self-test", "`"$file`"")
+        if ($mode -eq "no-window") { $arguments += "--no-window" }
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $process = Start-Process -FilePath $userExe -ArgumentList $arguments -Credential $credential `
+            -WorkingDirectory $public -LoadUserProfile -PassThru -Wait
+        $clock.Stop()
+        $run = @{ ExitCode = $process.ExitCode; Seconds = [math]::Round($clock.Elapsed.TotalSeconds, 2) }
+        if (Test-Path $file) { Copy-Item $file $Out }
+        Add-Results "Standard user, $mode" $file $run
+    }
+} catch {
+    $lines += "### Standard user", "", "Couldn't run as a standard user here: $($_.Exception.Message)", ""
+    $failed += "Standard user"
+}
+
+# 5. Microsoft Defender
+$lines += "### Microsoft Defender", ""
+try {
+    $status = Get-MpComputerStatus
+    $lines += "Antivirus enabled: $($status.AntivirusEnabled), real-time protection: $($status.RealTimeProtectionEnabled), signatures $($status.AntivirusSignatureVersion) from $($status.AntivirusSignatureLastUpdated)."
+    $mp = Join-Path $env:ProgramFiles "Windows Defender\MpCmdRun.exe"
+    & $mp -SignatureUpdate | Out-Null
+    $scan = & $mp -Scan -ScanType 3 -File (Resolve-Path $Dist).Path -DisableRemediation 2>&1
+    $code = $LASTEXITCODE
+    $scan | Set-Content (Join-Path $Out "defender-scan.txt")
+    $verdict = switch ($code) { 0 { "no threats found" } 2 { "**threats found**" } default { "**scan didn't finish (exit code $code)**" } }
+    $lines += "", "Custom scan of the package folder: $verdict.", ""
+    if ($code -ne 0) { $failed += "Defender scan" }
+} catch {
+    $lines += "Defender isn't available here: $($_.Exception.Message)", ""
+    $failed += "Defender scan"
+}
+
+if ($failed) { $lines += "**Failed:** $($failed -join ', ')" } else { $lines += "**Everything passed.**" }
+$lines | Set-Content -Encoding utf8 (Join-Path $Out "results.md")
+if ($env:GITHUB_STEP_SUMMARY) { $lines | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+$lines | Write-Output
+if ($failed) { exit 1 }

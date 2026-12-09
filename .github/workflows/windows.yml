@@ -1,0 +1,87 @@
+name: Windows
+
+# Phase 1C of docs/GUI_PLAN.md: the test suite on Windows with the tools the desktop app bundles, and the
+# packaging spike built with PyInstaller and checked on Windows Server 2022 (Windows 10 based) and 2025 (Windows 11
+# based).
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install Poetry and dependencies
+        run: |
+          pip install "poetry~=2.4"
+          poetry install --no-interaction
+
+      - uses: actions/cache@v4
+        with:
+          path: packaging/build/tools
+          key: tools-${{ hashFiles('packaging/fetch_tools.py') }}
+
+      - name: Fetch the bundled tools
+        run: python packaging/fetch_tools.py packaging/build/tools
+
+      # the `real_tools` tests run the bundled ffmpeg, aria2c and yt-dlp; the runner has no graphics card encoder,
+      # so `--h265-encoder auto` must fall back to libx265
+      - name: Run pytest with the bundled tools on PATH
+        env:
+          UDL_EXPECT_NO_GPU: "1"
+        run: |
+          $env:PATH = "$PWD\packaging\build\tools;$env:PATH"
+          poetry run pytest -rs
+
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install Poetry, dependencies, PyInstaller and pywebview
+        run: |
+          pip install "poetry~=2.4"
+          poetry install --no-interaction --only main
+          poetry run pip install "pyinstaller==6.22.3" "pywebview==6.2.1"
+
+      - uses: actions/cache@v4
+        with:
+          path: packaging/build/tools
+          key: tools-${{ hashFiles('packaging/fetch_tools.py') }}
+
+      - name: Fetch the bundled tools
+        run: python packaging/fetch_tools.py packaging/build/tools
+
+      - name: Build with PyInstaller
+        run: >
+          poetry run pyinstaller --noconfirm --distpath packaging/dist --workpath packaging/build/pyinstaller
+          packaging/spike/youdemall-spike.spec
+
+      - name: Check the package
+        run: pwsh packaging/spike/check-package.ps1 -Dist "packaging/dist/YouDemall Offline" -Out results
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: youdemall-spike-${{ matrix.os }}
+          path: results/
+          retention-days: 14

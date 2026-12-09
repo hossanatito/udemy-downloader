@@ -1,15 +1,18 @@
 """Tests for stopping and pausing a run (control.py) as run_logged and the tools see it."""
 
+import ast
 import logging
 import os
+import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
 from udemy_downloader.constants import LOGGER_NAME
-from udemy_downloader.control import RunControl, current_control, use_control
+from udemy_downloader.control import NO_WINDOW, RunControl, current_control, terminate_process_tree, use_control
 from udemy_downloader.errors import Cancelled
 from udemy_downloader.events import FileProgress
 from udemy_downloader.utils import run_logged
@@ -194,9 +197,6 @@ def test_stopping_a_paused_run_ends_it_without_starting_anything(tmp_path):
 
 def test_every_tool_is_started_without_a_console_window():
     """In the windowed desktop app every tool would otherwise flash a console window on Windows."""
-    import ast
-    from pathlib import Path
-
     import udemy_downloader
 
     calls = []
@@ -216,6 +216,49 @@ def test_every_tool_is_started_without_a_console_window():
 
 
 def test_no_window_is_only_set_on_windows():
-    from udemy_downloader.control import NO_WINDOW
-
     assert NO_WINDOW == (0x08000000 if os.name == "nt" else 0)
+
+
+def _is_running(pid: int) -> bool:
+    if os.name == "nt":
+        found = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, check=False
+        ).stdout
+        return str(pid) in found.split()
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().split(") ", 1)[1][0]
+    except (OSError, IndexError):
+        return False
+    return state not in "ZX"  # a zombie has ended, it's only waiting for its parent
+
+
+@pytest.mark.skipif(os.name != "nt" and not Path("/proc").is_dir(), reason="needs /proc to find child processes")
+def test_stop_ends_the_tool_and_the_programs_it_started(tmp_path):
+    """yt-dlp starts aria2c and ffmpeg; ending only yt-dlp would leave them downloading (taskkill /T on Windows)."""
+    pid_file = tmp_path / "grandchild.pid"
+    sleeper = "import time; time.sleep(60)"
+    parent = (
+        "import subprocess, sys, time\n"
+        f"child = subprocess.Popen([sys.executable, '-c', {sleeper!r}])\n"
+        f"open({str(pid_file)!r}, 'w').write(str(child.pid))\n"
+        "time.sleep(60)\n"
+    )
+    process = subprocess.Popen([sys.executable, "-c", parent])
+    try:
+        deadline = time.monotonic() + 20
+        while not (pid_file.exists() and pid_file.read_text()):
+            assert time.monotonic() < deadline, "the child process never started"
+            time.sleep(0.05)
+        grandchild = int(pid_file.read_text())
+        assert _is_running(grandchild)
+
+        terminate_process_tree(process)
+        process.wait(timeout=10)
+
+        deadline = time.monotonic() + 10
+        while _is_running(grandchild):
+            assert time.monotonic() < deadline, "the program the tool started is still running"
+            time.sleep(0.05)
+    finally:
+        if process.poll() is None:
+            process.kill()

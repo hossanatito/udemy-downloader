@@ -2,6 +2,7 @@
 
 import io
 import logging
+import os
 import shutil
 import subprocess
 import sys
@@ -439,3 +440,24 @@ def test_a_download_stopped_with_the_real_aria2c_continues_in_the_next_run(tmp_p
     assert (tmp_path / "001 Welcome.mp4").read_bytes() == slow_server.body
     starts = [int(requested.removeprefix("bytes=").split("-")[0]) for requested in slow_server.ranges if requested]
     assert min(starts) > 0
+
+
+# --- the H.265 encoder with the real ffmpeg --------------------------------------------------------------------
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")
+@pytest.mark.real_tools
+def test_auto_picks_an_h265_encoder_that_works_with_the_real_ffmpeg():
+    """Without a usable graphics card (as on CI) every GPU encoder's test encode fails and libx265 is used.
+
+    Set UDL_EXPECT_NO_GPU=1 where the machine has no graphics card encoder, to check the fallback is taken.
+    """
+    from udemy_downloader.constants import GPU_H265_ENCODERS
+    from udemy_downloader.downloader import gpu_encoder_works, pick_h265_encoder
+
+    picked = pick_h265_encoder("ffmpeg", logging.getLogger(LOGGER_NAME))
+
+    if os.environ.get("UDL_EXPECT_NO_GPU"):
+        assert picked == "libx265"
+    encoder = GPU_H265_ENCODERS.get(picked, "libx265")
+    assert gpu_encoder_works("ffmpeg", encoder), f"{encoder} was picked but can't encode"
