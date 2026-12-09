@@ -101,6 +101,8 @@ export type About = {
   }[];
 };
 
+export type UpdateInfo = { version: string; url: string };
+
 // every method returns a promise: pywebview's js_api calls are asynchronous
 export interface Bridge {
   get_state(): Promise<AppState>;
@@ -124,5 +126,6 @@ export interface Bridge {
   open_url(url: string): Promise<void>;
   open_log_folder(): Promise<void>;
   copy_details(): Promise<{ text: string }>;
+  check_update?(): Promise<UpdateInfo | null>;
   close_window?(): Promise<void>;
 }

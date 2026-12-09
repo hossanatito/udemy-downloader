@@ -35,6 +35,11 @@ All notable changes to this project are documented here. The format is based on
     ship with a strict Content-Security-Policy; returning users start straight on the Course step if their saved
     sign-in still passes; layouts adapt cleanly at 200% zoom, dialogs always focus the safe choice and restore focus
     on close, and Escape closes Settings and About.
+-   Phase 4 installer and distribution for the desktop app: per-user Windows installer (`packaging/installer.iss` and
+    `packaging/build-installer.ps1`, Inno Setup 6, no admin rights, Start menu shortcut, uninstaller, and automatic
+    WebView2 Runtime bootstrapper), GitHub Actions release workflow (`.github/workflows/release.yml`) publishing the
+    `.exe` installer, portable `.zip` and `SHA256SUMS.txt` on `v*` tags, an "update available" banner checking GitHub
+    Releases (`udemy_downloader/gui/updates.py` and `UpdateBanner`), and a SmartScreen guide (`docs/gui/smartscreen.md`).
 
 ### Changed
 

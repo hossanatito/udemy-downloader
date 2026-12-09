@@ -450,6 +450,12 @@ export function createMockBridge(): Bridge {
       await navigator.clipboard?.writeText(text).catch(() => undefined);
       return { text };
     },
+    async check_update() {
+      if (scenario === "update") {
+        return { version: "2.0.0", url: "https://github.com/hossanatito/udemy-downloader/releases/latest" };
+      }
+      return null;
+    },
   };
 }
 

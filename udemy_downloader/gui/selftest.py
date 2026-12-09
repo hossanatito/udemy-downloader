@@ -118,6 +118,9 @@ class _SelfTestBridge(Bridge):
             self.connected.set()
         return state
 
+    def check_update(self) -> dict | None:
+        return None
+
 
 def _open_real_window(page: Path, tools: Tools, started_at: float) -> dict:
     import webview

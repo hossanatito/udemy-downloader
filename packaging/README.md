@@ -10,11 +10,15 @@ it bundles. Results and remaining hardware checks are tracked in
 | `launcher.py` | PyInstaller entry point calling `udemy_downloader.gui.app.main()`. |
 | `youdemall.spec` | PyInstaller spec: one folder, no console window, the app icon, `gui/dist` as `ui/`, bundled tools as `tools/`, and HTML templates. |
 | `check-package.ps1` | Run by CI on Windows: size, WebView2 version, self-test from a path with spaces and non-English characters, as a standard user, and a Microsoft Defender scan. |
+| `installer.iss` | Inno Setup 6 script: per-user Windows installer (`%LOCALAPPDATA%\Programs\YouDemall Offline`, no admin rights), Start menu shortcut, uninstaller, and automatic WebView2 Runtime bootstrapper on Windows 10. |
+| `build-installer.ps1` | Downloads Microsoft's WebView2 bootstrapper, compiles `installer.iss`, and writes `SHA256SUMS.txt`. |
 | `spike/` | Original Phase 1C packaging spike kept for reference. |
 
-The Windows workflow (`.github/workflows/windows.yml`) builds the frontend, runs PyInstaller and `check-package.ps1`
-on Windows Server 2022 and 2025, and uploads `results.md`, the self-test results and the zipped app
-(`YouDemall-Offline.zip`) as an artifact.
+The Windows workflow (`.github/workflows/windows.yml`) builds the frontend, runs PyInstaller, `check-package.ps1`,
+and a silent per-user install/uninstall check on Windows Server 2022 and 2025. The Release workflow
+(`.github/workflows/release.yml`) builds the `.exe` installer, portable `.zip`, and `SHA256SUMS.txt` and publishes
+them to GitHub Releases on every `v*` tag. See [`../docs/gui/smartscreen.md`](../docs/gui/smartscreen.md) for the
+unsigned-installer SmartScreen guide.
 
 ## Building on Windows
 
@@ -24,7 +28,7 @@ npm --prefix gui run build
 python packaging/fetch_tools.py packaging/build/tools
 pip install pyinstaller==6.22.3 pywebview==6.2.1
 pyinstaller --noconfirm --distpath packaging/dist --workpath packaging/build/pyinstaller packaging/youdemall.spec
-"packaging/dist/YouDemall Offline/YouDemall Offline.exe"
+pwsh packaging/build-installer.ps1 -Dist "packaging/dist/YouDemall Offline" -Out release -Version 0.1.0
 ```
 
 ## The self-test

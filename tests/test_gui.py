@@ -257,3 +257,49 @@ def test_selftest_finds_html_templates_and_runs_without_window(tmp_path):
     assert data["checks"]["downloader_imports"]["ok"] is True
     assert data["checks"]["templates_present"]["ok"] is True
     assert "window" not in data["checks"]
+
+
+# --- update check -----------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("latest", "current", "expected"),
+    [
+        ("v0.2.0", "0.1.0", True),
+        ("1.0.0", "0.9.9", True),
+        ("v1.4", "1.3.9", True),
+        ("v0.1.0", "0.1.0", False),
+        ("0.0.9", "0.1.0", False),
+        ("not-a-version", "0.1.0", False),
+        (None, "0.1.0", False),
+    ],
+)
+def test_version_comparison(latest, current, expected):
+    from udemy_downloader.gui.updates import is_newer
+
+    assert is_newer(latest, current) is expected
+
+
+def test_check_for_update_returns_newer_release_only():
+    from udemy_downloader.gui.updates import RELEASES_URL, check_for_update
+
+    release = {
+        "tag_name": "v0.2.0",
+        "html_url": "https://github.com/hossanatito/udemy-downloader/releases/tag/v0.2.0",
+        "draft": False,
+        "prerelease": False,
+    }
+    assert check_for_update("0.1.0", fetch=lambda _v, _t: release) == {
+        "version": "0.2.0",
+        "url": "https://github.com/hossanatito/udemy-downloader/releases/tag/v0.2.0",
+    }
+    assert check_for_update("0.2.0", fetch=lambda _v, _t: release) is None
+    assert check_for_update("0.1.0", fetch=lambda _v, _t: {**release, "draft": True}) is None
+    assert check_for_update("0.1.0", fetch=lambda _v, _t: {**release, "prerelease": True}) is None
+    # Non-GitHub URL falls back to the canonical releases URL
+    assert check_for_update("0.1.0", fetch=lambda _v, _t: {**release, "html_url": "http://example.com"}) == {
+        "version": "0.2.0",
+        "url": RELEASES_URL,
+    }
+    # Network errors are swallowed
+    assert check_for_update("0.1.0", fetch=lambda _v, _t: (_ for _ in ()).throw(OSError("offline"))) is None
