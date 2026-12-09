@@ -22,6 +22,21 @@ function Wait-App($process, $clock) {
     return @{ ExitCode = $process.ExitCode; Seconds = [math]::Round($clock.Elapsed.TotalSeconds, 2) }
 }
 
+# WebView2's helper processes can outlive the app. While they run they hold its data folder, and the next start
+# waits on them, so let them end (and note how long they took) before starting the app again.
+$script:leftovers = @()
+
+function Wait-WebView([string] $after) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ((Get-Process msedgewebview2 -ErrorAction SilentlyContinue) -and $clock.Elapsed.TotalSeconds -lt 90) {
+        Start-Sleep -Milliseconds 500
+    }
+    $left = @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue)
+    if ($left) { $left | Stop-Process -Force -ErrorAction SilentlyContinue }
+    $note = if ($left) { "$($left.Count) still running after 90 s, stopped" } else { "gone after $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s" }
+    $script:leftovers += "| $after | $note |"
+}
+
 function Run-App([string] $exe, [string[]] $arguments) {
     $quoted = $arguments | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -75,6 +90,7 @@ foreach ($n in 1, 2) {
     $file = Join-Path $Out "self-test-$n.json"
     $run = Run-App $exe @("--self-test", $file)
     Add-Results "Self-test with the window, start $n" $file $run
+    Wait-WebView "Self-test with the window, start $n"
 }
 
 # 4. as a standard (non-administrator) user
@@ -107,12 +123,17 @@ try {
         $run = Wait-App $process $clock
         if (Test-Path $file) { Copy-Item $file $Out }
         Add-Results "Standard user, $mode" $file $run
+        Wait-WebView "Standard user, $mode"
     }
     $env:TEMP, $env:TMP = $savedTemp, $savedTmp
 } catch {
     $lines += "### Standard user", "", "Couldn't run as a standard user here: $($_.Exception.Message)", ""
     $failed += "Standard user"
 }
+
+$lines += "### WebView2 processes left after the app ended", "", "| After | Helpers |", "| ----- | ------- |"
+$lines += $script:leftovers
+$lines += ""
 
 # 5. Microsoft Defender
 $lines += "### Microsoft Defender", ""
