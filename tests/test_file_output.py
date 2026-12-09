@@ -306,7 +306,7 @@ def test_asset_file_names_from_the_api_cannot_leave_the_chapter_folder(make_app,
 def test_an_asset_that_cannot_be_downloaded_is_reported(make_app, parsed_course, fake_aria2, monkeypatch, logs):
     app = make_app(download_assets=True)
 
-    def failing(url, folder, name):
+    def failing(url, folder, name, **kwargs):
         if name.endswith(".pdf"):
             raise Exception("Return code from the downloader was non-0 (error)")
         Path(folder, name).write_bytes(b"ok")
@@ -349,7 +349,7 @@ def test_quizzes_practices_and_role_plays_are_saved_as_pages(make_app, parsed_co
     assert (chapter_two / "004 checklist.txt").read_bytes() == (
         b"downloaded from https://media.example.invalid/practices/940001/checklist.txt?token=FAKE_TOKEN"
     )
-    assert app.summary == {"downloaded": 7, "already_present": 0, "failed": []}
+    assert app.summary == {"downloaded": 7, "already_present": 0, "failed": [], "skipped_protected": []}
 
 
 def test_a_role_play_that_cannot_be_read_is_reported(make_app, parsed_course, fake_aria2, logs):

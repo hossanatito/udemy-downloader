@@ -2,10 +2,12 @@
 
 import io
 import logging
+import os
 import shutil
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +16,9 @@ import pytest
 
 from udemy_downloader import utils
 from udemy_downloader.constants import LOGGER_NAME
+from udemy_downloader.control import RunControl, use_control
+from udemy_downloader.errors import Cancelled
+from udemy_downloader.events import FileProgress
 from udemy_downloader.utils import (
     check_for_aria,
     check_for_ffmpeg,
@@ -71,7 +76,7 @@ def aria2c(monkeypatch):
     """Stands in for aria2c as download_aria runs it: writes the file named by -o into the folder named by -d."""
     state = SimpleNamespace(exit_code=0, calls=[])
 
-    def run(args, prefix):
+    def run(args, prefix, **kwargs):
         state.calls.append(args)
         if state.exit_code != 0:
             return state.exit_code
@@ -353,3 +358,106 @@ def test_a_missing_file_leaves_nothing_behind_with_the_real_aria2c(tmp_path, int
 
     assert not is_downloaded(tmp_path / "001 Missing.mp4")
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.fixture
+def slow_server():
+    """A local server for one 2 MiB file that takes about two seconds to send, and answers range requests."""
+    body = bytes(range(256)) * 8 * 1024
+    state = SimpleNamespace(body=body, ranges=[])
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            first, last = 0, len(body) - 1
+            requested = self.headers.get("Range")
+            state.ranges.append(requested)
+            if requested:
+                first_text, _, last_text = requested.removeprefix("bytes=").partition("-")
+                first, last = int(first_text), int(last_text or last)
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {first}-{last}/{len(body)}")
+            else:
+                self.send_response(200)
+            self.send_header("Content-Length", str(last - first + 1))
+            self.end_headers()
+            try:
+                for start in range(first, last + 1, 32 * 1024):
+                    self.wfile.write(body[start : min(start + 32 * 1024, last + 1)])
+                    time.sleep(0.03)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    state.url = f"http://127.0.0.1:{server.server_port}/lecture.bin"
+    yield state
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.skipif(not ARIA2C_INSTALLED, reason="aria2c is not installed")
+@pytest.mark.real_tools
+def test_the_real_aria2c_reports_its_progress_while_it_downloads(tmp_path, slow_server):
+    """aria2c's own readout only reaches a pipe when it exits, so this needs the control file to work."""
+    events = []
+
+    with use_control(RunControl(events.append)):
+        download_aria(slow_server.url, tmp_path, "001 Welcome.mp4")
+
+    assert (tmp_path / "001 Welcome.mp4").read_bytes() == slow_server.body
+    progress = [event for event in events if isinstance(event, FileProgress)]
+    assert progress, "no progress was reported"
+    assert {event.label for event in progress} == {"001 Welcome.mp4"}
+    assert any(0 < event.percent < 100 for event in progress)
+    assert [event.percent for event in progress] == sorted(event.percent for event in progress)
+    assert {event.total_bytes for event in progress} == {len(slow_server.body)}
+
+
+@pytest.mark.skipif(not ARIA2C_INSTALLED, reason="aria2c is not installed")
+@pytest.mark.real_tools
+def test_a_download_stopped_with_the_real_aria2c_continues_in_the_next_run(tmp_path, slow_server):
+    control = RunControl()
+
+    def stop_once_started(event):
+        if isinstance(event, FileProgress) and event.downloaded_bytes:
+            control.cancel()
+
+    control.on_event = stop_once_started
+    started = time.monotonic()
+    with use_control(control), pytest.raises(Cancelled):
+        download_aria(slow_server.url, tmp_path, "001 Welcome.mp4")
+
+    # stopped well before the two seconds the whole file takes, leaving what's needed to continue
+    assert time.monotonic() - started < 1.9
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["001 Welcome.mp4.part", "001 Welcome.mp4.part.aria2"]
+    slow_server.ranges.clear()
+
+    download_aria(slow_server.url, tmp_path, "001 Welcome.mp4")
+
+    assert (tmp_path / "001 Welcome.mp4").read_bytes() == slow_server.body
+    starts = [int(requested.removeprefix("bytes=").split("-")[0]) for requested in slow_server.ranges if requested]
+    assert min(starts) > 0
+
+
+# --- the H.265 encoder with the real ffmpeg --------------------------------------------------------------------
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")
+@pytest.mark.real_tools
+def test_auto_picks_an_h265_encoder_that_works_with_the_real_ffmpeg():
+    """Without a usable graphics card (as on CI) every GPU encoder's test encode fails and libx265 is used.
+
+    Set UDL_EXPECT_NO_GPU=1 where the machine has no graphics card encoder, to check the fallback is taken.
+    """
+    from udemy_downloader.constants import GPU_H265_ENCODERS
+    from udemy_downloader.downloader import gpu_encoder_works, pick_h265_encoder
+
+    picked = pick_h265_encoder("ffmpeg", logging.getLogger(LOGGER_NAME))
+
+    if os.environ.get("UDL_EXPECT_NO_GPU"):
+        assert picked == "libx265"
+    encoder = GPU_H265_ENCODERS.get(picked, "libx265")
+    assert gpu_encoder_works("ffmpeg", encoder), f"{encoder} was picked but can't encode"

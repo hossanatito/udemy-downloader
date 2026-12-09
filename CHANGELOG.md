@@ -5,6 +5,48 @@ All notable changes to this project are documented here. The format is based on
 
 ## Unreleased
 
+### Added
+
+-   `--h265-encoder` picks the H.265 encoder: `libx265` (the default), `nvenc` (NVIDIA), `qsv` (Intel), `amf`
+    (AMD), or `auto`, which tries the graphics card encoders once with a tiny test encode and uses the first that
+    works, falling back to libx265.
+-   For the planned desktop app: a run reports its progress as events (`udemy_downloader/events.py`: a lecture
+    started or finished and how, each file's percentage, speed and time left, the end of the run), can be stopped
+    or paused from another thread (`udemy_downloader/control.py`), can skip DRM protected lectures as "skipped
+    (protected)" instead of failing them, can check a sign in and return the account's name, and can use copies of
+    ffmpeg, aria2c and yt-dlp that aren't on `PATH`.
+-   The desktop app's design (`docs/gui/`): the copy document, the error catalogue, design tokens for light and dark
+    mode with a WCAG AA contrast check, wireframes of each step and the app icon. `tests/test_gui_copy.py` and
+    `tests/test_gui_design.py` keep the copy rules and the contrast check from drifting.
+-   A Windows packaging spike for the desktop app (`packaging/`): pinned, hash-checked Windows builds of FFmpeg
+    (GPL, with libx265), aria2c and yt-dlp, and a PyInstaller build with a self-test. A new Windows workflow runs
+    the test suite on Windows with those tools, and builds and checks the package on Windows Server 2022 and 2025.
+-   The desktop app's Python side (`udemy_downloader/gui/`): the bridge the window's page calls (sign in, load a
+    course, download with progress, pause, resume, cancel, retry what failed, offline handling, About, "Copy
+    details"), plain-words errors from the error catalogue, remembered settings in the user's app-data folders, the
+    browsers found on the computer, and the pywebview window (`python -m udemy_downloader.gui`). The contract is in
+    `docs/gui/bridge.md`.
+-   The desktop app's page (`gui/`): React, Vite and Tailwind, with the Sign in, Course, Download and Done steps,
+    Settings and About, light and dark themes, and every text read from `docs/gui/copy.md` and `errors.md`. A mock
+    bridge lets the screens run in a browser without Python. CI runs its tests and build in a new `frontend` job.
+
+### Changed
+
+-   When the sign in can't be read from the browser (for example Chrome has its cookie database locked) or the
+    cookies file is missing or isn't a cookies.txt file, the run stops with a message naming the browser and what
+    to try instead of a Python traceback (`CookiesUnreadable`, a kind of `NotSignedIn`).
+-   ffmpeg, aria2c, yt-dlp and the other tools are started without a console window on Windows, so the planned
+    desktop app doesn't flash one for each lecture. The command line is unaffected.
+-   Errors that stop a run are now raised as typed exceptions (`udemy_downloader/errors.py`) instead of ending the
+    program from deep inside the code. The command line logs the same messages and exits with the same codes as
+    before; other programs (such as the planned desktop app) can catch them.
+-   The "this course has a lot of lectures" question for `--info` is asked through a `confirm` function that can be
+    passed to `Udemy`. The command line still asks in the terminal.
+-   Lectures that are HLS streams are downloaded by yt-dlp's own downloader instead of through aria2c, so their
+    progress is known while they download. yt-dlp still fetches `--concurrent-downloads` fragments at a time.
+-   aria2c no longer prints its progress readout into the debug log: it only reached the log once the file was
+    complete. The progress is read from aria2c's control file instead.
+
 ### Fixed
 
 -   A curriculum item without a `_class` no longer stops the run while the chapters and lectures are counted.

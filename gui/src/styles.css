@@ -1,0 +1,103 @@
+@import "tailwindcss";
+@import "../../docs/gui/tokens.css";
+
+@font-face {
+  font-family: "Geist";
+  src: url("../node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+/* The colour roles and shapes of docs/gui/tokens.css as Tailwind names: bg-surface, text-muted, rounded-control... */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-disabled: var(--text-disabled);
+  --color-divider: var(--divider);
+  --color-strong: var(--border-strong);
+  --color-track: var(--track);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+}
+
+@theme {
+  --font-sans: "Geist", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Geist Mono", "Cascadia Mono", Consolas, monospace;
+  --text-caption: 14px;
+  --text-caption--line-height: 1.5;
+  --text-body: 15px;
+  --text-body--line-height: 1.5;
+  --text-heading: 17px;
+  --text-heading--line-height: 1.25;
+  --text-title: 22px;
+  --text-title--line-height: 1.25;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --ease-token: cubic-bezier(0.2, 0, 0, 1);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  -webkit-font-smoothing: antialiased;
+  /* a desktop app: text is selected on purpose, not by a stray drag */
+  user-select: none;
+}
+
+input,
+textarea,
+.selectable {
+  user-select: text;
+}
+
+:focus-visible {
+  outline: none;
+}
+
+/* every control shows the ring for keyboard focus; titles focused by the app to announce a step don't */
+:focus-visible:not([tabindex="-1"]) {
+  box-shadow: var(--focus-ring);
+}
+
+/* the window never scrolls as a page; each step scrolls its own content */
+#root {
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}
+
+dialog::backdrop {
+  background: rgb(9 9 11 / 0.45);
+}

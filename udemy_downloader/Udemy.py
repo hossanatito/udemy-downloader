@@ -4,7 +4,6 @@ import logging
 import os
 import re
 import shutil
-import sys
 import time
 from http.cookiejar import CookieJar, MozillaCookieJar
 from pathlib import Path
@@ -18,7 +17,19 @@ from pywidevine.device import Device
 from udemy_downloader.api import UdemyAPI, extract_course_name
 from udemy_downloader.config import AppPaths, DownloadConfig
 from udemy_downloader.constants import HEADERS, LOGGER_NAME
+from udemy_downloader.control import CANCELLED_MESSAGE, RunControl, use_control
 from udemy_downloader.downloader import MediaDownloader
+from udemy_downloader.errors import (
+    BlockedByUdemy,
+    Cancelled,
+    CookiesUnreadable,
+    CourseNotFound,
+    InvalidCourseUrl,
+    KeyfileError,
+    NotSignedIn,
+    SetupError,
+)
+from udemy_downloader.events import LectureFinished, LectureResult, LectureStarted, OnEvent, RunFinished, ignore_event
 from udemy_downloader.parser import (
     DOWNLOADABLE_ASSETS,
     HEIGHT_TO_WIDTH,
@@ -27,6 +38,7 @@ from udemy_downloader.parser import (
     strip_media_license_tokens,
     upgrade_parsed_data,
 )
+from udemy_downloader.prompts import Confirm, terminal_confirm
 from udemy_downloader.Session import Session
 from udemy_downloader.utils import (
     check_for_aria,
@@ -49,8 +61,22 @@ __all__ = ["DOWNLOADABLE_ASSETS", "HEIGHT_TO_WIDTH", "Udemy"]
 
 
 class Udemy:
-    def __init__(self, config: DownloadConfig):
+    def __init__(
+        self,
+        config: DownloadConfig,
+        confirm: Confirm = terminal_confirm,
+        on_event: OnEvent = ignore_event,
+        control: RunControl | None = None,
+        configure_logging: bool = True,
+    ):
+        """configure_logging=False leaves the log handlers to the caller (the desktop app has no console)."""
         self.config = config
+        # asks yes/no questions: in the terminal for the command line, in a dialog for the desktop app
+        self.confirm = confirm
+        # reports progress and lets another thread stop or pause the run (the desktop app's buttons)
+        self.control = control or RunControl()
+        if on_event is not ignore_event:
+            self.control.on_event = on_event
         self.chapter_filter: set[int] | None = None
         self.keys: dict[str, str] = {}
         self.cj: CookieJar | None = None
@@ -61,7 +87,7 @@ class Udemy:
         self.portal_name: str | None = None
         self.course_title: str | None = None
         self.course_slug: str | None = None
-        self.summary: dict = {"downloaded": 0, "already_present": 0, "failed": []}
+        self.summary: dict = self._empty_summary()
 
         self.paths = AppPaths.from_base(config.base_dir, config.out)
         self.home_dir = self.paths.base_dir
@@ -88,14 +114,12 @@ class Udemy:
         self.saved_dir.mkdir(parents=True, exist_ok=True)
         self.devices_dir.mkdir(parents=True, exist_ok=True)
 
-        self.init_logger()
+        if configure_logging:
+            self.init_logger()
+        else:
+            self.logger = logging.getLogger(LOGGER_NAME)
 
-        self.lang = config.lang
-        if not self.lang and config.download_captions:
-            self.logger.warning(
-                "You have requested captions be downloaded but have not specified a language, defaulting to English (en)."
-            )
-            self.lang = "en"
+        self.lang = self._caption_language()
 
         # Process the chapter filter
         if config.chapter_filter_raw:
@@ -107,14 +131,24 @@ class Udemy:
         if config.device:
             self.device_path = self.devices_dir / f"{config.device}.wvd"
             if not self.device_path.exists():
-                self.logger.error(f"Device file {self.device_path.relative_to(self.home_dir)} not found!")
-                sys.exit(1)
+                raise SetupError(f"Device file {self.device_path.relative_to(self.home_dir)} not found!")
             self.device = Device.load(self.device_path)
             self.cdm = Cdm.from_device(self.device)
 
         self.session = Session(HEADERS)
         self.api = UdemyAPI(self.session, self.logger)
-        self.downloader = MediaDownloader(
+        self.downloader = self._make_downloader()
+
+    def _caption_language(self) -> str | None:
+        if not self.config.lang and self.config.download_captions:
+            self.logger.warning(
+                "You have requested captions be downloaded but have not specified a language, defaulting to English (en)."
+            )
+            return "en"
+        return self.config.lang
+
+    def _make_downloader(self) -> MediaDownloader:
+        return MediaDownloader(
             self.config,
             self.api,
             self.keys,
@@ -123,6 +157,16 @@ class Udemy:
             cdm=self.cdm,
             logger=self.logger,
         )
+
+    def refresh_from_config(self) -> None:
+        """Pick up changes made to self.config since it was created: the desktop app changes the options for each
+        download but keeps the signed in session and the fetched course."""
+        self.lang = self._caption_language()
+        self.downloader = self._make_downloader()
+
+    @staticmethod
+    def _empty_summary() -> dict:
+        return {"downloaded": 0, "already_present": 0, "failed": [], "skipped_protected": []}
 
     def _remove_hls_temp_dir(self) -> None:
         shutil.rmtree(self.hls_temp_dir, ignore_errors=True)
@@ -146,16 +190,14 @@ class Udemy:
         self.logger.addHandler(file_handler)
 
     def pre_check(self) -> None:
-        is_aria_installed = check_for_aria()
-        is_ffmpeg_installed, ffmpeg_version = check_for_ffmpeg()
+        is_aria_installed = check_for_aria(self.config.aria2c_path)
+        is_ffmpeg_installed, ffmpeg_version = check_for_ffmpeg(self.config.ffmpeg_path)
 
         if not is_aria_installed:
-            self.logger.fatal("> Failed to find Aria2c!")
-            sys.exit(1)
+            raise SetupError("> Failed to find Aria2c!")
 
         if not is_ffmpeg_installed:
-            self.logger.fatal("> Failed to find FFmpeg!")
-            sys.exit(1)
+            raise SetupError("> Failed to find FFmpeg!")
 
         # ffmpeg version check, 5.0+ is required
         match = re.search(r"ffmpeg version (\d+)\.(\d+)", ffmpeg_version or "")
@@ -165,32 +207,31 @@ class Udemy:
             if major_version >= 5:
                 self.logger.info(f"Found FFmpeg version {major_version}.{minor_version}")
             else:
-                self.logger.fatal(
+                raise SetupError(
                     f"FFmpeg version {major_version}.{minor_version} is too old! Please update to version 5 or higher."
                 )
-                sys.exit(1)
         else:
             self.logger.warning("Failed to extract FFmpeg version.")
 
-    def visit(self) -> None:
-        parsed = extract_course_name(self.config.course_url)
-        if not parsed:
-            self.logger.fatal(f"Could not extract portal name from URL: {self.config.course_url}")
-            sys.exit(1)
-        portal_name, _ = parsed
+    def visit(self, portal_name: str | None = None) -> None:
+        """Open a session with Udemy: the course link's portal, or the given one (the app signs in before there is
+        a course link)."""
+        if portal_name is None:
+            parsed = extract_course_name(self.config.course_url)
+            if not parsed:
+                raise InvalidCourseUrl(f"Could not extract portal name from URL: {self.config.course_url}")
+            portal_name, _ = parsed
         if not self.session.visit(portal_name):
-            self.logger.fatal(
+            raise BlockedByUdemy(
                 "> Visit request failed, Udemy's Cloudflare protection may be blocking requests. Try again later."
             )
-            sys.exit(1)
 
     def update_auth(self) -> None:
         if self.config.bearer_token:
             self.session._set_auth_headers(self.config.bearer_token)
         else:
             if self.config.browser is None:
-                self.logger.error("No bearer token was provided, and no browser for cookie extraction was specified.")
-                sys.exit(1)
+                raise NotSignedIn("No bearer token was provided, and no browser for cookie extraction was specified.")
 
             self.logger.debug("No bearer token was provided, attempting to use browser cookies.")
 
@@ -198,18 +239,41 @@ class Udemy:
                 self.cj = MozillaCookieJar(self.cookies_path)
                 # exported cookie files mark session cookies with expiry 0, which python treats as expired,
                 # so load everything and only drop cookies that really have expired
-                self.cj.load(ignore_discard=True, ignore_expires=True)
+                try:
+                    self.cj.load(ignore_discard=True, ignore_expires=True)
+                except OSError as error:  # missing, unreadable, or not a cookies.txt file (LoadError)
+                    raise CookiesUnreadable(
+                        f"The cookies file {self.cookies_path} couldn't be read: {error}", browser="file"
+                    ) from error
                 now = time.time()
                 for cookie in list(self.cj):
                     if cookie.expires and cookie.expires < now:
                         self.cj.clear(cookie.domain, cookie.path, cookie.name)
             else:
-                self.cj = getattr(browser_cookie3, self.config.browser)(domain_name="udemy.com")
+                try:
+                    self.cj = getattr(browser_cookie3, self.config.browser)(domain_name="udemy.com")
+                except Exception as error:  # noqa: BLE001 - browser_cookie3 raises many kinds, none of them typed
+                    raise CookiesUnreadable(
+                        f"Couldn't read the Udemy cookies from {self.config.browser}: {error}. "
+                        "Close the browser and try again, use another browser, or export a cookies.txt file "
+                        "and use --browser file.",
+                        browser=self.config.browser,
+                    ) from error
 
             self.session.set_cookiejar(self.cj)
 
         # the app's basic auth header is replaced by the bearer token (X-Udemy-Authorization) or cookies
         self.session._headers.pop("authorization", None)
+
+    def check_sign_in(self) -> str:
+        """
+        The signed in account's name, for the desktop app's sign in screen. Call visit() and update_auth() first.
+
+        Raises NotSignedIn if Udemy doesn't know who this is, or another DownloaderError if it can't be asked.
+        """
+        parsed = extract_course_name(self.config.course_url) if self.config.course_url else None
+        portal_name = parsed[0] if parsed else "www"
+        return self.api.get_account_name(portal_name)
 
     def get_course_info(self) -> None:
         self.logger.info("> Fetching course information, this may take a minute...")
@@ -220,10 +284,9 @@ class Udemy:
             self.course_id = course_id
             self.portal_name = portal_name
             if not course_id or not isinstance(course_info, dict) or not course_info.get("title"):
-                self.logger.fatal(
+                raise CourseNotFound(
                     "Could not load the course information. Check that the course URL is correct and that you are enrolled in the course."
                 )
-                sys.exit(1)
 
             self.course_title = sanitize_filename(course_info["title"])
             self.course_slug = course_info.get("published_title")
@@ -293,15 +356,7 @@ class Udemy:
             self.session.terminate()
             self.logger.info("> Session Terminated.")
 
-        self.parsed_data = parse_course_data(
-            self.course_data,
-            course_id=self.course_id,
-            course_title=self.course_title,
-            course_slug=self.course_slug,
-            portal_name=self.portal_name,
-            use_continuous_lecture_numbers=self.config.use_continuous_lecture_numbers,
-            logger=self.logger,
-        )
+        self.parse_course()
 
         if self.config.save_to_file:
             self.save_parsed_file()
@@ -312,6 +367,18 @@ class Udemy:
         else:
             self.process_parsed_content()
 
+    def parse_course(self) -> None:
+        """Group the fetched course into chapters and lectures (parsed_data), without downloading anything."""
+        self.parsed_data = parse_course_data(
+            self.course_data,
+            course_id=self.course_id,
+            course_title=self.course_title,
+            course_slug=self.course_slug,
+            portal_name=self.portal_name,
+            use_continuous_lecture_numbers=self.config.use_continuous_lecture_numbers,
+            logger=self.logger,
+        )
+
     def print_course_info(self) -> None:
         course_title = self.parsed_data.get("course_title")
         chapter_count = self.parsed_data.get("total_chapters") or 0
@@ -321,13 +388,8 @@ class Udemy:
             self.logger.warning(
                 "This course has a lot of lectures! Fetching all the information can take a long time as well as spams Udemy's servers. It is NOT recommended to continue! Are you sure you want to do this?"
             )
-            if not sys.stdin.isatty():
-                self.logger.info("No terminal to confirm in. Re-run with --yes to continue anyway.")
-                sys.exit(1)
-            yn = input("(y/n): ")
-            if yn.lower() != "y":
-                self.logger.info("Probably wise. Please remove the --info argument and try again.")
-                sys.exit(0)
+            if not self.confirm("Continue?"):
+                raise Cancelled("Probably wise. Please remove the --info argument and try again.")
 
         self.logger.info(f"> Course: {course_title}")
         self.logger.info(f"> Total Chapters: {chapter_count}")
@@ -394,22 +456,61 @@ class Udemy:
             if chapter_index != chapter_count:
                 self.logger.info("==========================================")
 
+    def course_dir(self) -> Path:
+        """The folder the parsed course is saved into."""
+        course_name = (
+            str(self.parsed_data.get("course_id"))
+            if self.config.id_as_course_name
+            else self.parsed_data.get("course_slug") or self.parsed_data.get("course_title")
+        )
+        return self.download_dir / sanitize_filename(course_name)
+
     def process_parsed_content(self) -> None:
         total_chapters = self.parsed_data.get("total_chapters")
         total_lectures = self.parsed_data.get("total_lectures")
         self.logger.info(f"Chapter(s) ({total_chapters})")
         self.logger.info(f"Lecture(s) ({total_lectures})")
 
-        course_name = (
-            str(self.parsed_data.get("course_id"))
-            if self.config.id_as_course_name
-            else self.parsed_data.get("course_slug") or self.parsed_data.get("course_title")
-        )
-        course_dir = self.download_dir / sanitize_filename(course_name)
+        course_dir = self.course_dir()
         course_dir.mkdir(parents=True, exist_ok=True)
 
-        self.summary = {"downloaded": 0, "already_present": 0, "failed": []}
+        self.summary = self._empty_summary()
+        with use_control(self.control):
+            try:
+                self._process_chapters(course_dir, total_chapters, total_lectures)
+            except Cancelled:
+                self.logger.info("> %s", CANCELLED_MESSAGE)
+                self.log_summary()
+                self._emit_run_finished(cancelled=True)
+                raise
+        self.log_summary()
+        self._emit_run_finished(cancelled=False)
 
+    def _emit_run_finished(self, cancelled: bool) -> None:
+        self.control.emit(
+            RunFinished(
+                downloaded=self.summary["downloaded"],
+                already_present=self.summary["already_present"],
+                failed=list(self.summary["failed"]),
+                skipped_protected=list(self.summary["skipped_protected"]),
+                cancelled=cancelled,
+            )
+        )
+
+    def _lecture_result(self, before: dict) -> tuple[LectureResult, list[str]]:
+        """What happened to a lecture, from how the summary changed while it was processed."""
+        problems = self.summary["failed"][len(before["failed"]) :]
+        if problems:
+            return "failed", problems
+        if len(self.summary["skipped_protected"]) > len(before["skipped_protected"]):
+            return "skipped_protected", []
+        if self.summary["downloaded"] > before["downloaded"]:
+            return "downloaded", []
+        if self.summary["already_present"] > before["already_present"]:
+            return "already_present", []
+        return "skipped", []
+
+    def _process_chapters(self, course_dir: Path, total_chapters, total_lectures) -> None:
         for chapter in self.parsed_data.get("chapters") or []:
             chapter_title: str = chapter.get("chapter_title")
             chapter_index = chapter.get("chapter_index")
@@ -425,43 +526,65 @@ class Udemy:
 
             for lecture in chapter.get("lectures") or []:
                 clazz = lecture.get("_class")
-
-                if clazz in ("quiz", "practice", "role-play"):
-                    if not self.config.download_quizzes:
-                        continue
-                    lecture_title = lecture.get("lecture_title")
-                    if (chapter_dir / sanitize_filename(f"{lecture_title}.html")).is_file():
-                        self.logger.info(
-                            f"      > {clazz.capitalize()} '{lecture_title}' is already downloaded, skipping..."
-                        )
-                        self.summary["already_present"] += 1
-                        continue
-                    try:
-                        if clazz == "quiz":
-                            ok = self.process_quiz(lecture, chapter_dir) is not False
-                        elif clazz == "practice":
-                            ok = self.process_practice(lecture, chapter_dir) is not False
-                        else:
-                            ok = self.process_role_play(lecture, chapter_dir)
-                    except Exception:
-                        self.logger.exception(f"    > Error processing {clazz}")
-                        ok = False
-                    if ok:
-                        self.summary["downloaded"] += 1
-                    else:
-                        self.summary["failed"].append(f"{lecture_title} ({clazz})")
+                if clazz in ("quiz", "practice", "role-play") and not self.config.download_quizzes:
                     continue
 
-                # one broken lecture must not end the whole run
-                try:
-                    self._process_lecture_entry(lecture, chapter_dir, total_lectures)
-                except Exception:
-                    self.logger.exception(
-                        "    > Unexpected error while processing lecture %s", lecture.get("lecture_title")
+                # a paused run waits here, between lectures, and a stopped one ends
+                self.control.checkpoint()
+                self.control.emit(
+                    LectureStarted(
+                        chapter_index=chapter_index,
+                        chapter_title=chapter_title,
+                        lecture_index=lecture.get("index"),
+                        lecture_title=lecture.get("lecture_title"),
+                        total_lectures=total_lectures,
                     )
-                    self.summary["failed"].append(f"{lecture.get('lecture_title')} (unexpected error)")
+                )
+                before = {
+                    key: list(value) if isinstance(value, list) else value for key, value in self.summary.items()
+                }
+                try:
+                    self._process_lecture(lecture, clazz, chapter_dir, total_lectures)
+                except Cancelled:
+                    self.control.emit(LectureFinished(lecture.get("lecture_title"), "cancelled"))
+                    raise
+                result, problems = self._lecture_result(before)
+                self.control.emit(LectureFinished(lecture.get("lecture_title"), result, problems))
 
-        self.log_summary()
+    def _process_lecture(self, lecture: dict, clazz, chapter_dir: Path, total_lectures) -> None:
+        """Save one curriculum item: a quiz, practice or role play page, or a lecture with its files."""
+        if clazz in ("quiz", "practice", "role-play"):
+            lecture_title = lecture.get("lecture_title")
+            if (chapter_dir / sanitize_filename(f"{lecture_title}.html")).is_file():
+                self.logger.info(f"      > {clazz.capitalize()} '{lecture_title}' is already downloaded, skipping...")
+                self.summary["already_present"] += 1
+                return
+            try:
+                if clazz == "quiz":
+                    ok = self.process_quiz(lecture, chapter_dir) is not False
+                elif clazz == "practice":
+                    ok = self.process_practice(lecture, chapter_dir) is not False
+                else:
+                    ok = self.process_role_play(lecture, chapter_dir)
+            except Cancelled:
+                raise
+            except Exception:
+                self.logger.exception(f"    > Error processing {clazz}")
+                ok = False
+            if ok:
+                self.summary["downloaded"] += 1
+            else:
+                self.summary["failed"].append(f"{lecture_title} ({clazz})")
+            return
+
+        # one broken lecture must not end the whole run
+        try:
+            self._process_lecture_entry(lecture, chapter_dir, total_lectures)
+        except Cancelled:
+            raise
+        except Exception:
+            self.logger.exception("    > Unexpected error while processing lecture %s", lecture.get("lecture_title"))
+            self.summary["failed"].append(f"{lecture.get('lecture_title')} (unexpected error)")
 
     def _process_lecture_entry(self, lecture: dict, chapter_dir: Path, total_lectures: int | None) -> None:
         """Download one lecture's video, captions and assets."""
@@ -483,6 +606,12 @@ class Udemy:
             if is_downloaded(lecture_path):
                 self.logger.info("      > Lecture '%s' is already downloaded, skipping...", lecture_title)
                 self.summary["already_present"] += 1
+            elif parsed_lecture.get("is_encrypted") and self.config.skip_protected:
+                self.logger.warning(
+                    "      > Lecture '%s' is DRM protected, skipping it",
+                    lecture_title,
+                )
+                self.summary["skipped_protected"].append(lecture_title)
             else:
                 if extension == "html":
                     html_content = parsed_lecture.get("html_content")
@@ -560,8 +689,10 @@ class Udemy:
                         if is_downloaded(chapter_dir / file_path):
                             self.logger.info("    > Asset '%s' is already downloaded, skipping...", file_path)
                             continue
-                        ret_code = download_aria(download_url, chapter_dir, file_path)
+                        ret_code = download_aria(download_url, chapter_dir, file_path, aria2c=self.config.aria2c_path)
                         self.logger.debug(f"      > Download return code: {ret_code}")
+                    except Cancelled:
+                        raise
                     except Exception:
                         self.logger.exception("> Error downloading asset")
                         self.summary["failed"].append(f"{lecture_title} (asset: {file_path})")
@@ -570,11 +701,13 @@ class Udemy:
 
     def log_summary(self) -> None:
         failed = self.summary["failed"]
+        protected = self.summary["skipped_protected"]
         self.logger.info(
-            "> Finished: %d downloaded, %d already present, %d failed",
+            "> Finished: %d downloaded, %d already present, %d failed%s",
             self.summary["downloaded"],
             self.summary["already_present"],
             len(failed),
+            f", {len(protected)} skipped (DRM protected)" if protected else "",
         )
         if failed:
             self.logger.warning("> These items failed, run the same command again to retry them:")
@@ -630,8 +763,10 @@ class Udemy:
             if is_downloaded(chapter_dir / filename):
                 self.logger.info(f"    > Practice asset '{filename}' already downloaded")
                 return
-            ret_code = download_aria(download_url, chapter_dir, filename)
+            ret_code = download_aria(download_url, chapter_dir, filename, aria2c=self.config.aria2c_path)
             self.logger.debug(f"      > Download return code: {ret_code}")
+        except Cancelled:
+            raise
         except Exception:
             self.logger.exception("    > Error downloading practice asset")
             self.summary["failed"].append(f"{lecture.get('lecture_title')} (practice asset: {filename})")
@@ -651,25 +786,21 @@ class Udemy:
     def load_keys(self) -> None:
         if self.key_file_path.is_dir():
             # Docker creates a folder with this name when the keyfile doesn't exist on the host
-            self.logger.error(
+            raise KeyfileError(
                 f"'{self.key_file_path}' is a folder, not a file. Remove the folder and create the file, e.g. by copying keyfile.example.json."
             )
-            sys.exit(1)
         if self.key_file_path.exists():
             try:
                 with self.key_file_path.open("r", encoding="utf8") as keyfile:
                     loaded = json.loads(keyfile.read())
             except ValueError as error:
-                self.logger.error(f"The keyfile '{self.key_file_path}' isn't valid JSON: {error}")
-                sys.exit(1)
+                raise KeyfileError(f"The keyfile '{self.key_file_path}' isn't valid JSON: {error}") from error
             except OSError as error:
-                self.logger.error(f"Could not read the keyfile '{self.key_file_path}': {error}")
-                sys.exit(1)
+                raise KeyfileError(f"Could not read the keyfile '{self.key_file_path}': {error}") from error
             if not isinstance(loaded, dict):
-                self.logger.error(
+                raise KeyfileError(
                     f"The keyfile '{self.key_file_path}' must contain a JSON object of key ids and keys"
                 )
-                sys.exit(1)
             # mutate in place so self.downloader.keys keeps the same reference
             self.keys.clear()
             self.keys.update(loaded)

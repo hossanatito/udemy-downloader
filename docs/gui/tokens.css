@@ -1,0 +1,128 @@
+/*
+ * YouDemall Offline design tokens.
+ *
+ * The one source for colours, shape, type and spacing. The frontend (Phase 2B) imports this file; the wireframes
+ * use it; docs/gui/contrast.py reads it to check every colour pair against WCAG AA. Change a value here and run
+ * the contrast check (it also runs in the test suite).
+ *
+ * Theme: the app sets data-theme="light" or "dark" on <html>, following Windows unless Settings says otherwise.
+ * One theme for the whole window, never mixed.
+ */
+
+/* Palette: the shades in use, with the values of Tailwind CSS v4.3.5, so `bg-zinc-50` and `var(--zinc-50)` agree. */
+:root {
+  --zinc-50: oklch(98.5% 0 0);
+  --zinc-100: oklch(96.7% 0.001 286.375);
+  --zinc-200: oklch(92% 0.004 286.32);
+  --zinc-300: oklch(87.1% 0.006 286.286);
+  --zinc-400: oklch(70.5% 0.015 286.067);
+  --zinc-500: oklch(55.2% 0.016 285.938);
+  --zinc-600: oklch(44.2% 0.017 285.786);
+  --zinc-700: oklch(37% 0.013 285.805);
+  --zinc-800: oklch(27.4% 0.006 286.033);
+  --zinc-900: oklch(21% 0.006 285.885);
+  --zinc-950: oklch(14.1% 0.005 285.823);
+  --emerald-50: oklch(97.9% 0.021 166.113);
+  --emerald-400: oklch(76.5% 0.177 163.223);
+  --emerald-700: oklch(50.8% 0.118 165.612);
+  --emerald-950: oklch(26.2% 0.051 172.552);
+  --red-50: oklch(97.1% 0.013 17.38);
+  --red-400: oklch(70.4% 0.191 22.216);
+  --red-700: oklch(50.5% 0.213 27.518);
+  --red-950: oklch(25.8% 0.092 26.042);
+  --amber-50: oklch(98.7% 0.022 95.277);
+  --amber-300: oklch(87.9% 0.169 91.605);
+  --amber-800: oklch(47.3% 0.137 46.201);
+  --amber-950: oklch(27.9% 0.077 45.635);
+}
+
+/* Colour roles, light theme. */
+:root,
+:root[data-theme="light"] {
+  --bg: var(--zinc-50); /* the window */
+  --surface: var(--zinc-100); /* raised: dialogs, the active download, the chapter list */
+  --text: var(--zinc-900);
+  --text-muted: var(--zinc-600); /* helper text, sizes, secondary lines */
+  --text-disabled: var(--zinc-400); /* exempt from contrast rules (WCAG 1.4.3) */
+  --divider: var(--zinc-200); /* decorative lines between groups */
+  --border-strong: var(--zinc-500); /* outlines of fields, checkboxes, secondary buttons */
+  --track: var(--zinc-200); /* progress bar background */
+  --accent: var(--emerald-700); /* primary button, progress fill, checked boxes, focus ring */
+  --on-accent: var(--zinc-50); /* text on the primary button */
+  --accent-text: var(--emerald-700); /* success text and links */
+  --accent-soft: var(--emerald-50); /* success message background */
+  --danger: var(--red-700); /* error text and the border of a field in error */
+  --danger-soft: var(--red-50);
+  --warning: var(--amber-800);
+  --warning-soft: var(--amber-50);
+}
+
+/* Colour roles, dark theme. */
+:root[data-theme="dark"] {
+  --bg: var(--zinc-950);
+  --surface: var(--zinc-900);
+  --text: var(--zinc-100);
+  --text-muted: var(--zinc-400);
+  --text-disabled: var(--zinc-600);
+  --divider: var(--zinc-800);
+  --border-strong: var(--zinc-500);
+  --track: var(--zinc-800);
+  --accent: var(--emerald-400);
+  --on-accent: var(--zinc-950);
+  --accent-text: var(--emerald-400);
+  --accent-soft: var(--emerald-950);
+  --danger: var(--red-400);
+  --danger-soft: var(--red-950);
+  --warning: var(--amber-300);
+  --warning-soft: var(--amber-950);
+}
+
+/* Shape: one radius rule. */
+:root {
+  --radius-control: 8px; /* buttons, fields, checkboxes */
+  --radius-panel: 12px; /* dialogs, the active download, the chapter list */
+  --radius-round: 9999px; /* progress bars and badges */
+}
+
+/* Type: Geist Sans for text, Geist Mono only for sizes and speeds. Self-hosted, never from the network. */
+:root {
+  --font-sans: "Geist", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Geist Mono", "Cascadia Mono", Consolas, monospace;
+  --text-caption: 14px; /* helper text, sizes, badges */
+  --text-body: 15px; /* everything else; never smaller for running text */
+  --text-heading: 17px; /* group headings inside a step */
+  --text-title: 22px; /* one per step */
+  --leading-body: 1.5;
+  --leading-tight: 1.25;
+  --weight-regular: 400;
+  --weight-medium: 500; /* labels and buttons */
+  --weight-semibold: 600; /* titles */
+}
+
+/* Spacing: a 4px grid, only these steps. */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --control-height: 40px; /* buttons and fields; also the smallest click target */
+}
+
+/* Focus ring: on every focusable element, shown for keyboard focus. */
+:root {
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+}
+
+/* Motion: feedback only, and none when Windows asks for less. */
+:root {
+  --duration: 200ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration: 0ms;
+  }
+}

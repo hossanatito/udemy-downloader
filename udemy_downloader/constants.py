@@ -34,6 +34,7 @@ PRACTICE_QUESTIONS_URL = "https://{portal_name}.udemy.com/api-2.0/practices/{pra
 PRACTICE_SUPPLEMENTARY_ASSET_URL = "https://{portal_name}.udemy.com/api-2.0/practices/{practice_id}/supplementary-assets/{asset_id}/?fields[asset]=download_urls"
 PRACTICE_VIDEO_ASSET_URL = "https://{portal_name}.udemy.com/api-2.0/assets/{asset_id}/?fields[asset]=@min,status,delayed_asset_message,processing_errors,time_estimation,media_license_token,media_sources,thumbnail_url,captions,thumbnail_sprite,created"
 ROLE_PLAY_URL = "https://{portal_name}.udemy.com/course/{course_name}/learn/role-play/{role_play_id}/?udfrontends=true&cteMode=standalone"
+ME_URL = "https://{portal_name}.udemy.com/api-2.0/users/me/?fields[user]=id,title,display_name,name"
 LECTURE_URL = "https://{portal_name}.udemy.com/api-2.0/users/me/subscribed-courses/{course_id}/lectures/{lecture_id}/?fields[lecture]=asset,description,download_url,is_free,last_watched_second&fields[asset]=asset_type,length,media_license_token,course_is_drmed,media_sources,captions,thumbnail_sprite,slides,slide_urls,download_urls,external_url&q={rand}"
 LICENSE_URL = "https://{portal_name}.udemy.com/media-license-server/validate-auth-token?drm_type=widevine&auth_token={auth_token}"
 
@@ -68,6 +69,22 @@ NVENC_PRESETS = {
     "placebo": "p7",
     **{f"p{i}": f"p{i}" for i in range(1, 8)},
 }
+# Intel's hevc_qsv has the x265 names except the fastest and slowest
+QSV_PRESETS = {
+    **{name: name for name in X265_PRESETS},
+    "ultrafast": "veryfast",
+    "superfast": "veryfast",
+    "placebo": "veryslow",
+}
+# AMD's hevc_amf has three quality levels
+AMF_QUALITY = {
+    **dict.fromkeys(["ultrafast", "superfast", "veryfast", "faster"], "speed"),
+    **dict.fromkeys(["fast", "medium"], "balanced"),
+    **dict.fromkeys(["slow", "slower", "veryslow", "placebo"], "quality"),
+}
+# --h265-encoder choices: auto tries the graphics card encoders in this order and falls back to libx265
+H265_ENCODERS = ["auto", "libx265", "nvenc", "qsv", "amf"]
+GPU_H265_ENCODERS = {"nvenc": "hevc_nvenc", "qsv": "hevc_qsv", "amf": "hevc_amf"}
 
 CURRICULUM_ITEMS_PARAMS = {
     "fields[lecture]": "title,object_index,created,asset,supplementary_assets,description,download_url",

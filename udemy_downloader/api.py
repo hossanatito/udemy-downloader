@@ -3,7 +3,6 @@ import logging
 import math
 import random
 import re
-import sys
 
 from bs4 import BeautifulSoup
 from curl_cffi import requests
@@ -16,6 +15,7 @@ from udemy_downloader.constants import (
     CURRICULUM_ITEMS_URL,
     LECTURE_URL,
     LOGGER_NAME,
+    ME_URL,
     MY_COURSES_URL,
     PRACTICE_COMPONENTS_URL,
     PRACTICE_QUESTIONS_URL,
@@ -25,6 +25,13 @@ from udemy_downloader.constants import (
     QUIZ_URL,
     ROLE_PLAY_URL,
     SUBSCRIPTION_COURSES_URL,
+)
+from udemy_downloader.errors import (
+    BlockedByUdemy,
+    CourseNotFound,
+    InvalidCourseUrl,
+    NetworkError,
+    NotSignedIn,
 )
 from udemy_downloader.Session import Session
 from udemy_downloader.utils import extract_role_play
@@ -53,12 +60,13 @@ class UdemyAPI:
         self.logger = logger or logging.getLogger(LOGGER_NAME)
 
     def get_json(self, url: str, params=None):
-        """GET a url and decode the json body, exiting if the request or decoding fails"""
+        """GET a url and decode the json body; raises a DownloaderError if the request or decoding fails"""
         try:
             r = self.session._get(url, params)
         except requests.exceptions.RequestException as error:
-            self.logger.fatal(f"Couldn't reach Udemy: {error}. Check your internet connection and try again.")
-            sys.exit(1)
+            raise NetworkError(
+                f"Couldn't reach Udemy: {error}. Check your internet connection and try again."
+            ) from error
 
         auth_hint = (
             "Check that your bearer token or browser cookies are valid and that you're enrolled in this course."
@@ -67,14 +75,15 @@ class UdemyAPI:
             data = r.json()
         except ValueError:
             # usually a login, captcha or block page instead of an API response
-            hint = (
-                auth_hint
-                if r.status_code in (401, 403)
-                else "Udemy may be blocking the request or having problems, try again later."
-            )
-            self.logger.fatal(f"Udemy returned an unexpected response (HTTP {r.status_code}) for {url}. {hint}")
             self.logger.debug(f"Response body: {r.text[:1000]}")
-            sys.exit(1)
+            if r.status_code in (401, 403):
+                error_type, hint = NotSignedIn, auth_hint
+            else:
+                error_type = BlockedByUdemy
+                hint = "Udemy may be blocking the request or having problems, try again later."
+            raise error_type(
+                f"Udemy returned an unexpected response (HTTP {r.status_code}) for {url}. {hint}", r.status_code
+            )
 
         if not r.ok:
             detail = data.get("detail") if isinstance(data, dict) else None
@@ -150,11 +159,10 @@ class UdemyAPI:
         soup = BeautifulSoup(course_html, "lxml")
         data = soup.find("div", {"class": "ud-component--course-taking--app"})
         if not data:
-            self.logger.fatal(
+            self.session.terminate()
+            raise CourseNotFound(
                 "Could not find course data. Possible causes are: Missing cookies.txt file, incorrect url (should end with /learn), not logged in to Udemy in specified browser, or not logged into Udemy with the correct account."
             )
-            self.session.terminate()
-            sys.exit(1)
         data_args = data.attrs["data-module-args"]
         data_json = json.loads(data_args)
         return data_json.get("courseId")
@@ -164,8 +172,7 @@ class UdemyAPI:
     ) -> tuple[int | str | None, str, dict]:
         parsed = extract_course_name(url)
         if not parsed:
-            self.logger.fatal(f"Could not extract course name from URL: {url}")
-            sys.exit(1)
+            raise InvalidCourseUrl(f"Could not extract course name from URL: {url}")
         portal_name, course_name = parsed
         course: dict = {}
 
@@ -188,15 +195,23 @@ class UdemyAPI:
         if course:
             return course.get("id"), portal_name, course
 
-        self.logger.fatal("Downloading course information, course id not found .. ")
-        self.logger.fatal(
-            "It seems either you are not enrolled or you have to visit the course atleast once while you are logged in.",
+        raise CourseNotFound(
+            "Course id not found. It seems either you are not enrolled or you have to visit the course at least once"
+            " while you are logged in."
         )
-        sys.exit(1)
 
     def get_quiz(self, portal_name: str, quiz_id: str | int) -> list:
         url = QUIZ_URL.format(portal_name=portal_name, quiz_id=quiz_id)
         return self.get_all_pages(url).get("results", [])
+
+    def get_account_name(self, portal_name: str) -> str:
+        """The signed in account's name; raises NotSignedIn if Udemy answers for a visitor who isn't signed in."""
+        data = self.get_json(ME_URL.format(portal_name=portal_name))
+        if not isinstance(data, dict) or not data.get("id"):
+            raise NotSignedIn(
+                "Udemy doesn't recognise this sign in. Sign in again, or check your bearer token or browser cookies."
+            )
+        return data.get("display_name") or data.get("name") or data.get("title") or ""
 
     def get_quiz_with_info(self, portal_name: str, quiz_id: str | int) -> dict | None:
         resp: dict = {"_class": None, "_type": None, "contents": None}

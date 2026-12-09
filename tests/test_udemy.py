@@ -11,7 +11,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from udemy_downloader.constants import COURSE_SEARCH, CURRICULUM_ITEMS_URL
+from udemy_downloader.constants import COURSE_SEARCH, CURRICULUM_ITEMS_URL, ME_URL
+from udemy_downloader.errors import (
+    BlockedByUdemy,
+    Cancelled,
+    ConfirmationUnavailable,
+    CookiesUnreadable,
+    CourseNotFound,
+    KeyfileError,
+    NotSignedIn,
+    SetupError,
+)
 
 from helpers import (
     CHAPTER_ONE,
@@ -42,15 +52,14 @@ BASE_ENTRIES = ["devices", "logs", "saved"]
     ],
 )
 def test_missing_or_old_tools_stop_the_run(make_app, monkeypatch, logs, aria2c, ffmpeg, stopped_by):
-    monkeypatch.setattr("udemy_downloader.Udemy.check_for_aria", lambda: aria2c)
-    monkeypatch.setattr("udemy_downloader.Udemy.check_for_ffmpeg", lambda: ffmpeg)
+    monkeypatch.setattr("udemy_downloader.Udemy.check_for_aria", lambda *_: aria2c)
+    monkeypatch.setattr("udemy_downloader.Udemy.check_for_ffmpeg", lambda *_: ffmpeg)
     app = make_app()
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(SetupError) as error:
         app.pre_check()
 
-    assert exit_info.value.code == 1
-    assert stopped_by in logs.text
+    assert stopped_by in str(error.value)
 
 
 @pytest.mark.parametrize(
@@ -62,8 +71,8 @@ def test_missing_or_old_tools_stop_the_run(make_app, monkeypatch, logs, aria2c, 
     ],
 )
 def test_new_enough_tools_pass(make_app, monkeypatch, logs, version, message):
-    monkeypatch.setattr("udemy_downloader.Udemy.check_for_aria", lambda: True)
-    monkeypatch.setattr("udemy_downloader.Udemy.check_for_ffmpeg", lambda: (True, version))
+    monkeypatch.setattr("udemy_downloader.Udemy.check_for_aria", lambda *_: True)
+    monkeypatch.setattr("udemy_downloader.Udemy.check_for_ffmpeg", lambda *_: (True, version))
     app = make_app()
 
     app.pre_check()
@@ -72,11 +81,10 @@ def test_new_enough_tools_pass(make_app, monkeypatch, logs, version, message):
 
 
 def test_a_missing_device_file_stops_the_run(make_app, logs):
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(SetupError) as error:
         make_app(device="mine")
 
-    assert exit_info.value.code == 1
-    assert "mine.wvd" in logs.text and "not found" in logs.text
+    assert "mine.wvd" in str(error.value) and "not found" in str(error.value)
 
 
 # --- login --------------------------------------------------------------------------------------------------
@@ -95,11 +103,8 @@ def test_the_bearer_token_is_sent_and_the_apps_own_login_is_dropped(make_app):
 def test_without_a_token_or_a_browser_the_run_stops(make_app, logs):
     app = make_app()
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(NotSignedIn, match="No bearer token was provided"):
         app.update_auth()
-
-    assert exit_info.value.code == 1
-    assert "No bearer token was provided" in logs.text
 
 
 COOKIES = (
@@ -121,15 +126,48 @@ def test_cookies_from_a_file_are_used_and_expired_ones_are_dropped(make_app):
     assert [key for key in app.session._headers if key.lower() == "authorization"] == []
 
 
+def test_a_missing_cookies_file_is_reported_as_unreadable(make_app):
+    app = make_app(browser="file")
+
+    with pytest.raises(CookiesUnreadable) as error:
+        app.update_auth()
+
+    assert error.value.browser == "file"
+    assert isinstance(error.value, NotSignedIn)
+    assert "couldn't be read" in str(error.value)
+
+
+def test_a_file_that_isnt_a_cookies_file_is_reported_as_unreadable(make_app):
+    app = make_app(browser="file")
+    app.cookies_path.write_text("<html>not cookies</html>", encoding="utf8")
+
+    with pytest.raises(CookiesUnreadable):
+        app.update_auth()
+
+
+def test_a_browser_whose_cookies_cant_be_read_is_reported_with_its_name(make_app, monkeypatch):
+    """browser_cookie3 raises untyped errors, e.g. when Chrome has its cookie database locked."""
+    import udemy_downloader.Udemy as udemy_module
+
+    def locked(domain_name):
+        raise PermissionError("database is locked")
+
+    monkeypatch.setattr(udemy_module.browser_cookie3, "chrome", locked)
+    app = make_app(browser="chrome")
+
+    with pytest.raises(CookiesUnreadable) as error:
+        app.update_auth()
+
+    assert error.value.browser == "chrome"
+    assert "chrome" in str(error.value) and "database is locked" in str(error.value)
+
+
 def test_a_visit_that_udemy_turns_away_stops_the_run(make_app, monkeypatch, logs):
     app = make_app()
     monkeypatch.setattr(app.session, "visit", lambda portal_name: False)
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(BlockedByUdemy, match="Cloudflare"):
         app.visit()
-
-    assert exit_info.value.code == 1
-    assert "Cloudflare" in logs.text
 
 
 # --- course information -----------------------------------------------------------------------------------------
@@ -165,12 +203,11 @@ def test_course_info_that_cannot_be_loaded_stops_with_a_clear_message(make_app, 
     no_title = {"count": 1, "next": None, "results": [{"id": COURSE_ID, "published_title": COURSE_SLUG}]}
     app = make_app(routes={SEARCH_URL: FakeResponse(json_data=no_title)})
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(CourseNotFound) as error:
         app.get_course_info()
 
-    assert exit_info.value.code == 1
-    assert "Could not load the course information" in logs.text
-    assert "enrolled" in logs.text
+    assert "Could not load the course information" in str(error.value)
+    assert "enrolled" in str(error.value)
     assert "Traceback" not in logs.text
 
 
@@ -226,12 +263,10 @@ def test_a_course_with_many_lectures_is_not_listed_without_a_terminal_to_confirm
     app = make_app(info=True)
     app.parsed_data = with_many_lectures(parsed_course)
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(ConfirmationUnavailable, match="Re-run with --yes to continue anyway"):
         app.print_course_info()
 
-    assert exit_info.value.code == 1
     assert "This course has a lot of lectures!" in logs.text
-    assert "Re-run with --yes to continue anyway" in logs.text
 
 
 def test_a_course_with_many_lectures_is_listed_with_yes(make_app, parsed_course, logs):
@@ -244,25 +279,42 @@ def test_a_course_with_many_lectures_is_listed_with_yes(make_app, parsed_course,
 
 
 @pytest.mark.parametrize(
-    ("answer", "exit_code", "message"),
-    [("n", 0, "Probably wise"), ("y", None, "> Lecture: 101 Lecture")],
+    "answer",
+    ["n", "y"],
 )
 def test_a_course_with_many_lectures_is_listed_after_a_yes_in_a_terminal(
-    make_app, parsed_course, logs, monkeypatch, answer, exit_code, message
+    make_app, parsed_course, logs, monkeypatch, answer
 ):
     app = make_app(info=True)
     app.parsed_data = with_many_lectures(parsed_course)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr(builtins, "input", lambda prompt: answer)
 
-    if exit_code is None:
+    if answer == "y":
         app.print_course_info()
+        assert "> Lecture: 101 Lecture" in logs.text
     else:
-        with pytest.raises(SystemExit) as exit_info:
+        with pytest.raises(Cancelled, match="Probably wise") as error:
             app.print_course_info()
-        assert exit_info.value.code == exit_code
+        # stopping on purpose isn't a failure
+        assert error.value.exit_code == 0
 
-    assert message in logs.text
+
+def test_the_question_about_many_lectures_can_be_answered_by_the_caller(make_app, parsed_course, logs):
+    """The desktop app asks in a dialog instead of the terminal."""
+    questions = []
+
+    def confirm(question):
+        questions.append(question)
+        return True
+
+    app = make_app(info=True, confirm=confirm)
+    app.parsed_data = with_many_lectures(parsed_course)
+
+    app.print_course_info()
+
+    assert questions == ["Continue?"]
+    assert "> Lecture: 101 Lecture" in logs.text
 
 
 # --- keys --------------------------------------------------------------------------------------------------------
@@ -273,11 +325,9 @@ def test_a_keyfile_that_is_a_folder_stops_with_an_explanation(make_app, logs):
     app = make_app()
     app.key_file_path.mkdir()
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(KeyfileError, match="is a folder, not a file"):
         app.load_keys()
 
-    assert exit_info.value.code == 1
-    assert "is a folder, not a file" in logs.text
     assert "Traceback" not in logs.text
 
 
@@ -285,11 +335,9 @@ def test_a_keyfile_that_is_no_json_stops_with_the_reason(make_app, logs):
     app = make_app()
     app.key_file_path.write_text('{"key": ', encoding="utf8")
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(KeyfileError, match="isn't valid JSON"):
         app.load_keys()
 
-    assert exit_info.value.code == 1
-    assert "isn't valid JSON" in logs.text
     assert "Traceback" not in logs.text
 
 
@@ -297,11 +345,8 @@ def test_a_keyfile_that_holds_no_object_stops(make_app, logs):
     app = make_app()
     app.key_file_path.write_text("[1, 2]", encoding="utf8")
 
-    with pytest.raises(SystemExit) as exit_info:
+    with pytest.raises(KeyfileError, match="must contain a JSON object"):
         app.load_keys()
-
-    assert exit_info.value.code == 1
-    assert "must contain a JSON object" in logs.text
 
 
 def test_the_keys_of_the_keyfile_are_shared_with_the_downloader(make_app):
@@ -552,3 +597,70 @@ def test_curriculum_items_without_a_class_are_left_out_of_the_counts(make_app, c
     later.get_course_content()
 
     assert "> Successfully fetched 2 chapters and 5 lectures" in logs.text
+
+
+def test_the_tools_the_app_ships_with_are_checked(make_app, monkeypatch):
+    checked = []
+    monkeypatch.setattr("udemy_downloader.Udemy.check_for_aria", lambda path: checked.append(path) or True)
+    monkeypatch.setattr(
+        "udemy_downloader.Udemy.check_for_ffmpeg", lambda path: checked.append(path) or (True, "ffmpeg version 7.1")
+    )
+    app = make_app(aria2c_path="tools/aria2c.exe", ffmpeg_path="tools/ffmpeg.exe")
+
+    app.pre_check()
+
+    assert checked == ["tools/aria2c.exe", "tools/ffmpeg.exe"]
+
+
+# --- the sign in check ---------------------------------------------------------------------------------------
+
+ME = ME_URL.format(portal_name="www")
+
+
+@pytest.mark.parametrize(
+    ("account", "name"),
+    [
+        (
+            {"_class": "user", "id": 123, "title": "Ada L.", "display_name": "Ada Lovelace", "name": "Ada"},
+            "Ada Lovelace",
+        ),
+        ({"_class": "user", "id": 123, "name": "Ada"}, "Ada"),
+        ({"_class": "user", "id": 123, "title": "Ada L."}, "Ada L."),
+    ],
+)
+def test_the_sign_in_check_gives_the_accounts_name(make_app, account, name):
+    app = make_app(routes={ME: FakeResponse(json_data=account)})
+
+    assert app.check_sign_in() == name
+    assert app.fake_session.requests == [ME]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # what Udemy answers a visitor who isn't signed in
+        FakeResponse(json_data={"_class": "user", "id": 0}),
+        FakeResponse(status_code=401, json_data={"detail": "Authentication credentials were not provided."}),
+        FakeResponse(status_code=403, text="<html>Sign in</html>"),
+    ],
+)
+def test_the_sign_in_check_notices_a_visitor(make_app, answer):
+    app = make_app(routes={ME: answer})
+
+    with pytest.raises(NotSignedIn):
+        app.check_sign_in()
+
+
+def test_the_sign_in_check_asks_a_business_portal(make_app):
+    me = ME_URL.format(portal_name="acme")
+    app = make_app(routes={me: FakeResponse(json_data={"id": 1, "display_name": "Ada"})})
+    app.config.course_url = "https://acme.udemy.com/course/example-course/"
+
+    assert app.check_sign_in() == "Ada"
+
+
+def test_the_sign_in_check_works_before_a_course_is_chosen(make_app):
+    app = make_app(routes={ME: FakeResponse(json_data={"id": 1, "display_name": "Ada"})})
+    app.config.course_url = ""
+
+    assert app.check_sign_in() == "Ada"

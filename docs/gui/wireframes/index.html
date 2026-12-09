@@ -1,0 +1,462 @@
+<!doctype html>
+
+<!-- Built by build.cjs from source.html: edit that instead. -->
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <title>YouDemall Offline wireframes</title>
+    <link rel="stylesheet" href="../tokens.css" />
+    <style>
+      @font-face {
+        font-family: "Geist";
+        src: url("fonts/Geist-Variable.woff2") format("woff2");
+        font-weight: 100 900;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Geist Mono";
+        src: url("fonts/GeistMono-Variable.woff2") format("woff2");
+        font-weight: 100 900;
+        font-display: swap;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 24px; background: #d4d4d8; font-family: var(--font-sans); }
+      .frame-label { font: 600 13px var(--font-sans); color: #3f3f46; margin: 24px 0 8px; }
+
+      /* the app window: 960x640, a little above the 900x600 minimum */
+      .window {
+        width: 960px; height: 640px; overflow: hidden; position: relative;
+        background: var(--bg); color: var(--text);
+        font-size: var(--text-body); line-height: var(--leading-body);
+        display: grid; grid-template-rows: auto auto 1fr auto;
+      }
+      .topbar {
+        display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+        padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--divider);
+      }
+      .brand { font-weight: var(--weight-semibold); }
+      .steps { display: flex; gap: var(--space-6); list-style: none; margin: 0; padding: 0; }
+      .step { display: flex; align-items: center; gap: var(--space-2); color: var(--text-muted); }
+      .step .num {
+        width: 24px; height: 24px; border-radius: var(--radius-round); display: grid; place-items: center;
+        border: 1px solid var(--border-strong); font-size: var(--text-caption);
+      }
+      .step.done .num { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+      .step.current { color: var(--text); font-weight: var(--weight-medium); }
+      .step.current .num { border: 2px solid var(--accent); }
+      .topbar .end { justify-self: end; }
+
+      .banner {
+        display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-6);
+        background: var(--warning-soft); color: var(--warning); font-weight: var(--weight-medium);
+      }
+      main { padding: var(--space-8) var(--space-8) 0; overflow: hidden; }
+      .content { max-width: 640px; }
+      h1 { font-size: var(--text-title); line-height: var(--leading-tight); font-weight: var(--weight-semibold); margin: 0 0 var(--space-2); }
+      h2 { font-size: var(--text-heading); font-weight: var(--weight-semibold); margin: 0 0 var(--space-2); }
+      p { margin: 0; }
+      .muted { color: var(--text-muted); }
+      .caption { font-size: var(--text-caption); color: var(--text-muted); }
+      .mono { font-family: var(--font-mono); font-size: var(--text-caption); }
+      .group { margin-top: var(--space-6); }
+      .label { display: block; font-weight: var(--weight-medium); margin-bottom: var(--space-1); }
+      .help { font-size: var(--text-caption); color: var(--text-muted); margin-bottom: var(--space-2); }
+      .row { display: flex; align-items: center; gap: var(--space-3); }
+      .spread { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+      svg { width: 20px; height: 20px; flex: none; }
+      .ok { color: var(--accent-text); }
+      .bad { color: var(--danger); }
+      .warn { color: var(--warning); }
+
+      .field {
+        height: var(--control-height); border: 1px solid var(--border-strong); border-radius: var(--radius-control);
+        padding: 0 var(--space-3); display: flex; align-items: center; background: var(--bg); width: 100%;
+      }
+      .field.error { border: 2px solid var(--danger); }
+      .field .value { color: var(--text); }
+      .btn {
+        height: var(--control-height); padding: 0 var(--space-4); border-radius: var(--radius-control);
+        display: inline-flex; align-items: center; gap: var(--space-2); font: inherit; font-weight: var(--weight-medium);
+        border: 1px solid var(--border-strong); background: transparent; color: var(--text); white-space: nowrap;
+      }
+      .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+      .btn.link { border: none; padding: 0; height: auto; color: var(--accent-text); }
+      .btn.focus { box-shadow: var(--focus-ring); }
+      .footer {
+        display: flex; justify-content: space-between; align-items: center;
+        padding: var(--space-4) var(--space-8); border-top: 1px solid var(--divider);
+      }
+      .footer .actions { display: flex; gap: var(--space-3); }
+
+      .choices { display: grid; gap: var(--space-2); }
+      .choice {
+        display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3);
+        border: 1px solid var(--divider); border-radius: var(--radius-control);
+      }
+      .choice.selected { border: 2px solid var(--accent); }
+      .choice.disabled { color: var(--text-disabled); }
+      .radio { width: 18px; height: 18px; border-radius: var(--radius-round); border: 1px solid var(--border-strong); flex: none; }
+      .selected .radio { border: 5px solid var(--accent); }
+      .box {
+        width: 18px; height: 18px; border-radius: 4px; border: 1px solid var(--border-strong); flex: none;
+        display: grid; place-items: center;
+      }
+      .box.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+      .box svg { width: 14px; height: 14px; }
+      .badge {
+        font-size: var(--text-caption); padding: 0 var(--space-2); border-radius: var(--radius-round);
+        background: var(--accent-soft); color: var(--accent-text); font-weight: var(--weight-medium);
+      }
+      .message {
+        display: flex; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-control);
+        margin-top: var(--space-4);
+      }
+      .message.success { background: var(--accent-soft); }
+      .message.success svg { color: var(--accent-text); }
+      .message.error { background: var(--danger-soft); }
+      .message.error svg { color: var(--danger); }
+      .message .what { font-weight: var(--weight-medium); }
+
+      .panel { background: var(--surface); border-radius: var(--radius-panel); padding: var(--space-4); }
+      .list { display: grid; gap: 0; }
+      .list > .item { padding: var(--space-2) 0; border-top: 1px solid var(--divider); }
+      .list > .item:first-child { border-top: none; }
+      .cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); }
+
+      .bar { height: 8px; border-radius: var(--radius-round); background: var(--track); overflow: hidden; }
+      .bar > span { display: block; height: 100%; background: var(--accent); border-radius: var(--radius-round); }
+      .bar.small { height: 4px; }
+
+      .skeleton { background: var(--track); border-radius: var(--radius-control); }
+
+      .scrim { position: absolute; inset: 0; background: rgb(9 9 11 / 0.45); display: grid; place-items: center; }
+      .dialog { width: 440px; background: var(--surface); border-radius: var(--radius-panel); padding: var(--space-6); }
+      .dialog .actions { display: flex; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-6); }
+
+      .stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: var(--space-8); margin-top: var(--space-4); }
+      .stat .n { font-size: var(--text-title); font-weight: var(--weight-semibold); }
+    </style>
+  </head>
+  <body>
+    
+    <p class="frame-label">1-sign-in: Firefox checked, signed in</p>
+    <div class="window" id="sign-in">
+      <header class="topbar">
+        <span class="brand">YouDemall Offline</span>
+        <ol class="steps" aria-label="Steps">
+          <li class="step current"><span class="num">1</span>Sign in</li>
+          <li class="step"><span class="num">2</span>Course</li>
+          <li class="step"><span class="num">3</span>Download</li>
+          <li class="step"><span class="num">4</span>Done</li>
+        </ol>
+        <span class="end muted" title="Settings"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"/></svg></span>
+      </header>
+      <div></div>
+      <main>
+        <div class="content">
+          <h1>Sign in</h1>
+          <p class="muted">The app uses the browser you're already signed into Udemy with. It never sees your password.</p>
+          <div class="group">
+            <span class="label">Which browser are you signed into Udemy with?</span>
+            <div class="choices">
+              <div class="choice selected"><span class="radio"></span>Firefox <span class="badge">Recommended</span></div>
+              <div class="choice"><span class="radio"></span>Chrome</div>
+              <div class="choice"><span class="radio"></span>Edge</div>
+              <div class="choice disabled"><span class="radio"></span>Brave <span class="caption">Not found on this computer</span></div>
+            </div>
+          </div>
+          <div class="message success"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"/></svg><p>Signed in as Maren Okafor</p></div>
+          <p class="group"><span class="btn link">Other options <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></span></p>
+        </div>
+      </main>
+      <footer class="footer">
+        <span></span>
+        <div class="actions"><span class="btn">Check</span><span class="btn primary">Continue</span></div>
+      </footer>
+    </div>
+
+    
+    <p class="frame-label">2-sign-in-error: not signed in, keyboard focus on Check</p>
+    <div class="window" id="sign-in-error">
+      <header class="topbar">
+        <span class="brand">YouDemall Offline</span>
+        <ol class="steps">
+          <li class="step current"><span class="num">1</span>Sign in</li>
+          <li class="step"><span class="num">2</span>Course</li>
+          <li class="step"><span class="num">3</span>Download</li>
+          <li class="step"><span class="num">4</span>Done</li>
+        </ol>
+        <span class="end muted"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"/></svg></span>
+      </header>
+      <div></div>
+      <main>
+        <div class="content">
+          <h1>Sign in</h1>
+          <p class="muted">The app uses the browser you're already signed into Udemy with. It never sees your password.</p>
+          <div class="group">
+            <span class="label">Which browser are you signed into Udemy with?</span>
+            <div class="choices">
+              <div class="choice selected"><span class="radio"></span>Firefox <span class="badge">Recommended</span></div>
+              <div class="choice"><span class="radio"></span>Chrome</div>
+              <div class="choice"><span class="radio"></span>Edge</div>
+              <div class="choice disabled"><span class="radio"></span>Brave <span class="caption">Not found on this computer</span></div>
+            </div>
+          </div>
+          <div class="message error" role="alert">
+            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm-8-80V80a8,8,0,0,1,16,0v56a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,172Z"/></svg>
+            <div><p class="what">You're not signed in to Udemy in Firefox.</p><p>Open Firefox, sign in to Udemy, then press Check again.</p></div>
+          </div>
+        </div>
+      </main>
+      <footer class="footer">
+        <span></span>
+        <div class="actions"><span class="btn primary focus">Check again</span></div>
+      </footer>
+    </div>
+
+    
+    <p class="frame-label">3-course-empty: before a link is pasted</p>
+    <div class="window" id="course-empty">
+      <header class="topbar">
+        <span class="brand">YouDemall Offline</span>
+        <ol class="steps">
+          <li class="step done"><span class="num"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>Sign in</li>
+          <li class="step current"><span class="num">2</span>Course</li>
+          <li class="step"><span class="num">3</span>Download</li>
+          <li class="step"><span class="num">4</span>Done</li>
+        </ol>
+        <span class="end muted"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"/></svg></span>
+      </header>
+      <div></div>
+      <main>
+        <div class="content">
+          <h1>Course</h1>
+          <div class="group">
+            <span class="label">Course link</span>
+            <p class="help">Copy it from your browser's address bar.</p>
+            <div class="field btn-focus" style="box-shadow: var(--focus-ring)"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M240,88.23a54.43,54.43,0,0,1-16,37L189.25,160a54.27,54.27,0,0,1-38.63,16h-.05A54.63,54.63,0,0,1,96,119.84a8,8,0,0,1,16,.45A38.62,38.62,0,0,0,150.58,160h0a38.39,38.39,0,0,0,27.31-11.31l34.75-34.75a38.63,38.63,0,0,0-54.63-54.63l-11,11A8,8,0,0,1,135.7,59l11-11A54.65,54.65,0,0,1,224,48,54.86,54.86,0,0,1,240,88.23ZM109,185.66l-11,11A38.41,38.41,0,0,1,70.6,208h0a38.63,38.63,0,0,1-27.29-65.94L78,107.31A38.63,38.63,0,0,1,144,135.71a8,8,0,0,0,16,.45A54.86,54.86,0,0,0,144,96a54.65,54.65,0,0,0-77.27,0L32,130.75A54.62,54.62,0,0,0,70.56,224h0a54.28,54.28,0,0,0,38.64-16l11-11A8,8,0,0,0,109,185.66Z"/></svg></div>
+          </div>
+          <p class="group muted">Paste a course link to see its chapters.</p>
+        </div>
+      </main>
+      <footer class="footer">
+        <span class="btn">Back</span>
+        <div class="actions"></div>
+      </footer>
+    </div>
+
+    
+    <p class="frame-label">4-course-loading: skeleton in the shape of the course</p>
+    <div class="window" id="course-loading">
+      <header class="topbar">
+        <span class="brand">YouDemall Offline</span>
+        <ol class="steps">
+          <li class="step done"><span class="num"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>Sign in</li>
+          <li class="step current"><span class="num">2</span>Course</li>
+          <li class="step"><span class="num">3</span>Download</li>
+          <li class="step"><span class="num">4</span>Done</li>
+        </ol>
+        <span class="end muted"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"/></svg></span>
+      </header>
+      <div></div>
+      <main>
+        <div class="content" aria-busy="true">
+          <h1>Course</h1>
+          <div class="group">
+            <span class="label">Course link</span>
+            <p class="help">Copy it from your browser's address bar.</p>
+            <div class="field"><span class="value">https://www.udemy.com/course/watercolour-from-the-first-wash/</span></div>
+          </div>
+          <p class="group caption">Looking up the course...</p>
+          <div class="skeleton" style="height: 24px; width: 380px; margin-top: 12px"></div>
+          <div class="skeleton" style="height: 16px; width: 200px; margin-top: 8px"></div>
+          <div class="panel group" style="display: grid; gap: 14px">
+            <div class="skeleton" style="height: 18px; width: 70%"></div>
+            <div class="skeleton" style="height: 18px; width: 55%"></div>
+            <div class="skeleton" style="height: 18px; width: 64%"></div>
+            <div class="skeleton" style="height: 18px; width: 48%"></div>
+          </div>
+        </div>
+      </main>
+      <footer class="footer">
+        <span class="btn">Back</span>
+        <div class="actions"></div>
+      </footer>
+    </div>
+
+    
+    <p class="frame-label">5-course: chapters and options</p>
+    <div class="window" id="course">
+      <header class="topbar">
+        <span class="brand">YouDemall Offline</span>
+        <ol class="steps">
+          <li class="step done"><span class="num"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>Sign in</li>
+          <li class="step current"><span class="num">2</span>Course</li>
+          <li class="step"><span class="num">3</span>Download</li>
+          <li class="step"><span class="num">4</span>Done</li>
+        </ol>
+        <span class="end muted"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"/></svg></span>
+      </header>
+      <div></div>
+      <main style="padding-top: var(--space-6)">
+        <div class="cols" style="max-width: none">
+          <div>
+            <h1>Watercolour from the First Wash</h1>
+            <p class="muted">6 chapters, 48 lectures</p>
+            <div class="group">
+              <div class="spread"><span class="label">Chapters</span><span class="row"><span class="btn link">Select all</span><span class="btn link">Select none</span></span></div>
+              <div class="panel list">
+                <div class="item spread"><span class="row"><span class="box on"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>1. Materials and setup</span><span class="caption">5 lectures</span></div>
+                <div class="item spread"><span class="row"><span class="box on"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>2. Flat and graded washes</span><span class="caption">9 lectures</span></div>
+                <div class="item spread"><span class="row"><span class="box on"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>3. Wet on wet</span><span class="caption">8 lectures</span></div>
+                <div class="item spread"><span class="row"><span class="box"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>4. Skies and water</span><span class="caption">11 lectures</span></div>
+                <div class="item spread"><span class="row"><span class="box on"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>5. Botanical studies</span><span class="caption">10 lectures</span></div>
+                <div class="item spread"><span class="row"><span class="box on"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>6. Finishing a painting</span><span class="caption">5 lectures</span></div>
+              </div>
+              <p class="caption" style="margin-top: var(--space-2)"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Z"/></svg> 2 lectures are protected and can't be saved. They'll be skipped.</p>
+            </div>
+          </div>
+          <div>
+            <h2>What to save</h2>
+            <div class="list">
+              <div class="item row"><span class="box on"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>Videos</div>
+              <div class="item row"><span class="box on"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>Captions<span class="field" style="width: 140px; height: 32px; margin-left: auto">English <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></span></div>
+              <div class="item row"><span class="box on"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>Course files</div>
+              <div class="item row"><span class="box"></span>Quizzes and exercises</div>
+            </div>
+            <div class="group">
+              <span class="label">Video quality</span>
+              <div class="field spread"><span>Best available</span><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></div>
+            </div>
+            <div class="group">
+              <span class="label">Save to</span>
+              <div class="row"><div class="field"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M216,72H131.31L104,44.69A15.86,15.86,0,0,0,92.69,40H40A16,16,0,0,0,24,56V200.62A15.4,15.4,0,0,0,39.38,216H216.89A15.13,15.13,0,0,0,232,200.89V88A16,16,0,0,0,216,72ZM40,56H92.69l16,16H40ZM216,200H40V88H216Z"/></svg>&nbsp;C:\Users\Maren\Videos</div><span class="btn">Change</span></div>
+              <p class="caption" style="margin-top: var(--space-1)">212 GB free on this drive</p>
+            </div>
+            <p class="group"><span class="btn link">More options <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></span></p>
+          </div>
+        </div>
+      </main>
+      <footer class="footer">
+        <span class="btn">Back</span>
+        <div class="actions"><span class="btn primary"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z"/></svg>Download</span></div>
+      </footer>
+    </div>
+
+    
+    <p class="frame-label">6-download: in progress, offline banner</p>
+    <div class="window" id="download">
+      <header class="topbar">
+        <span class="brand">YouDemall Offline</span>
+        <ol class="steps">
+          <li class="step done"><span class="num"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>Sign in</li>
+          <li class="step done"><span class="num"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>Course</li>
+          <li class="step current"><span class="num">3</span>Download</li>
+          <li class="step"><span class="num">4</span>Done</li>
+        </ol>
+        <span class="end muted"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"/></svg></span>
+      </header>
+      <div class="banner" role="status"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M213.92,210.62a8,8,0,1,1-11.84,10.76l-52-57.15a60,60,0,0,0-57.41,7.24,8,8,0,1,1-9.42-12.93A75.43,75.43,0,0,1,128,144c1.28,0,2.55,0,3.82.1L104.9,114.49A108,108,0,0,0,61,135.31,8,8,0,0,1,49.73,134,8,8,0,0,1,51,122.77a124.27,124.27,0,0,1,41.71-21.66L69.37,75.4a155.43,155.43,0,0,0-40.29,24A8,8,0,0,1,18.92,87,171.87,171.87,0,0,1,58,62.86L42.08,45.38A8,8,0,1,1,53.92,34.62ZM128,192a12,12,0,1,0,12,12A12,12,0,0,0,128,192ZM237.08,87A172.3,172.3,0,0,0,106,49.4a8,8,0,1,0,2,15.87A158.33,158.33,0,0,1,128,64a156.25,156.25,0,0,1,98.92,35.37A8,8,0,0,0,237.08,87ZM195,135.31a8,8,0,0,0,11.24-1.3,8,8,0,0,0-1.3-11.24,124.25,124.25,0,0,0-51.73-24.2A8,8,0,1,0,150,114.24,108.12,108.12,0,0,1,195,135.31Z"/></svg>No internet connection. Downloads will continue when you're back online.</div>
+      <main style="padding-top: var(--space-6)">
+        <div class="content" style="max-width: none">
+          <div class="spread"><h1>Downloading</h1><span class="muted">About 24 minutes left</span></div>
+          <div class="bar" style="margin-top: var(--space-2)"><span style="width: 37%"></span></div>
+          <div class="spread caption" style="margin-top: var(--space-2)"><span>14 of 37 lectures</span><span class="mono">1.9 GB saved</span></div>
+          <div class="group">
+            <h2>2. Flat and graded washes</h2>
+            <div class="list">
+              <div class="item spread"><span>006 Mixing a flat wash</span><span class="row ok"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"/></svg>Done</span></div>
+              <div class="item spread"><span>007 Tilting the board</span><span class="row muted"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg>Already saved</span></div>
+              <div class="item">
+                <div class="spread"><span>008 Graded wash in one pass</span><span class="row"><span class="mono muted">4.2 MB/s</span>Downloading</span></div>
+                <div class="bar small" style="margin-top: var(--space-2)"><span style="width: 62%"></span></div>
+              </div>
+              <div class="item spread"><span>009 Variegated wash</span><span class="row muted"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Z"/></svg>Protected, can't be saved</span></div>
+              <div class="item spread"><span>010 Fixing hard edges</span><span class="row bad"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm-8-80V80a8,8,0,0,1,16,0v56a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,172Z"/></svg>Failed: Couldn't download it. Press Retry failed to try again.</span></div>
+              <div class="item spread"><span>011 Washes on toned paper</span><span class="row muted"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H128a8,8,0,0,1-8-8V72a8,8,0,0,1,16,0v48h48A8,8,0,0,1,192,128Z"/></svg>Waiting</span></div>
+            </div>
+          </div>
+        </div>
+      </main>
+      <footer class="footer">
+        <span class="caption">Your computer will stay awake until the download finishes.</span>
+        <div class="actions"><span class="btn"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z"/></svg>Pause</span><span class="btn">Cancel</span></div>
+      </footer>
+    </div>
+
+    
+    <p class="frame-label">7-download-cancel: confirmation before cancelling</p>
+    <div class="window" id="download-cancel">
+      <header class="topbar">
+        <span class="brand">YouDemall Offline</span>
+        <ol class="steps">
+          <li class="step done"><span class="num"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>Sign in</li>
+          <li class="step done"><span class="num"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>Course</li>
+          <li class="step current"><span class="num">3</span>Download</li>
+          <li class="step"><span class="num">4</span>Done</li>
+        </ol>
+        <span class="end muted"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"/></svg></span>
+      </header>
+      <div></div>
+      <main style="padding-top: var(--space-6)">
+        <div class="content" style="max-width: none">
+          <div class="spread"><h1>Downloading</h1><span class="muted">About 24 minutes left</span></div>
+          <div class="bar" style="margin-top: var(--space-2)"><span style="width: 37%"></span></div>
+        </div>
+      </main>
+      <footer class="footer">
+        <span class="caption">Your computer will stay awake until the download finishes.</span>
+        <div class="actions"><span class="btn"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z"/></svg>Pause</span><span class="btn">Cancel</span></div>
+      </footer>
+      <div class="scrim">
+        <div class="dialog" role="dialog" aria-modal="true">
+          <h2>Cancel the download?</h2>
+          <p class="muted">Everything that finished stays saved. You can download the course again later to get the rest.</p>
+          <div class="actions"><span class="btn">Cancel download</span><span class="btn primary focus">Keep downloading</span></div>
+        </div>
+      </div>
+    </div>
+
+    
+    <p class="frame-label">8-done: summary with failures</p>
+    <div class="window" id="done">
+      <header class="topbar">
+        <span class="brand">YouDemall Offline</span>
+        <ol class="steps">
+          <li class="step done"><span class="num"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>Sign in</li>
+          <li class="step done"><span class="num"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>Course</li>
+          <li class="step done"><span class="num"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span>Download</li>
+          <li class="step current"><span class="num">4</span>Done</li>
+        </ol>
+        <span class="end muted"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"/></svg></span>
+      </header>
+      <div></div>
+      <main>
+        <div class="content">
+          <h1>Done</h1>
+          <p class="muted">Watercolour from the First Wash</p>
+          <div class="stats">
+            <div class="stat"><div class="n ok">33</div><div class="caption">saved</div></div>
+            <div class="stat"><div class="n">2</div><div class="caption">already there</div></div>
+            <div class="stat"><div class="n">2</div><div class="caption">protected</div></div>
+            <div class="stat"><div class="n bad">1</div><div class="caption">failed</div></div>
+          </div>
+          <div class="group">
+            <h2>These didn't save</h2>
+            <div class="list">
+              <div class="item">
+                <p>010 Fixing hard edges</p>
+                <p class="caption bad">Couldn't download it. Press Retry failed to try again.</p>
+              </div>
+            </div>
+            <p style="margin-top: var(--space-2)"><span class="btn link"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"/></svg> Copy details</span></p>
+          </div>
+        </div>
+      </main>
+      <footer class="footer">
+        <span class="btn">Save another course</span>
+        <div class="actions"><span class="btn"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,85.8V56a8,8,0,1,1,16,0Z"/></svg>Retry failed</span><span class="btn primary"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M245,110.64A16,16,0,0,0,232,104H216V88a16,16,0,0,0-16-16H130.67L102.94,51.2a16.14,16.14,0,0,0-9.6-3.2H40A16,16,0,0,0,24,64V208h0a8,8,0,0,0,8,8H211.1a8,8,0,0,0,7.59-5.47l28.49-85.47A16.05,16.05,0,0,0,245,110.64ZM93.34,64,123.2,86.4A8,8,0,0,0,128,88h72v16H69.77a16,16,0,0,0-15.18,10.94L40,158.7V64Zm112,136H43.1l26.67-80H232Z"/></svg>Open folder</span></div>
+      </footer>
+    </div>
+  </body>
+</html>
