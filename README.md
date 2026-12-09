@@ -8,6 +8,24 @@
 ![GitHub Repo stars](https://img.shields.io/github/stars/Puyodead1/udemy-downloader?style=for-the-badge)
 ![GitHub](https://img.shields.io/github/license/Puyodead1/udemy-downloader?style=for-the-badge)
 
+## For non-technical users: Desktop app for Windows (YouDemall Offline)
+
+Want to save Udemy courses you are enrolled in to watch offline **without opening a terminal**?
+**YouDemall Offline** is a Windows 10 and 11 (64-bit) desktop app that includes everything it needs in one installer.
+
+- **Download:** Grab `YouDemall-Offline-*-win64-setup.exe` from the [Latest Release](https://github.com/hossanatito/udemy-downloader/releases/latest) (no administrator rights needed).
+- **First-time Windows warning:** Because the installer is unsigned for now, click **More info → Run anyway** if Windows SmartScreen appears ([step-by-step guide](docs/gui/smartscreen.md)).
+- **Help:** See the [short help page](docs/gui/help.md) for signing in, choosing video quality, what "protected" means, and where files go.
+- **Scope:** Saves unprotected lecture videos, captions, course files, articles, quizzes and exercises. Copy-protected (DRM) lectures are skipped automatically. macOS, Linux and DRM-protected lectures continue to use the command-line tool below. *YouDemall Offline isn't made by or connected with Udemy.*
+
+| 1. Sign in | 2. Course & chapters |
+| :---: | :---: |
+| ![Sign in step](docs/gui/wireframes/png/1-sign-in-light.png) | ![Course step](docs/gui/wireframes/png/5-course-light.png) |
+| **3. Downloading** | **4. Done** |
+| ![Download step](docs/gui/wireframes/png/6-download-light.png) | ![Done step](docs/gui/wireframes/png/8-done-light.png) |
+
+---
+
 > [!IMPORTANT]  
 > At the moment I am not actively maintaining this project.
 >

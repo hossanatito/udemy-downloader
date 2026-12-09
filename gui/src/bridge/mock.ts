@@ -324,7 +324,7 @@ export function createMockBridge(): Bridge {
     async get_state(): Promise<AppState> {
       await wait(150);
       return {
-        version: "0.1.0",
+        version: "1.4.0",
         settings,
         browsers: [
           { id: "firefox", name: "Firefox", installed: true, recommended: true },
@@ -411,7 +411,7 @@ export function createMockBridge(): Bridge {
     async open_folder() {},
     async about(): Promise<About> {
       return {
-        version: "0.1.0",
+        version: "1.4.0",
         log_folder: "C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\logs",
         tools: [
           {
@@ -446,7 +446,7 @@ export function createMockBridge(): Bridge {
     async open_log_folder() {},
     async copy_details() {
       const text =
-        "YouDemall Offline 0.1.0\nLog file: C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\logs\\2026-12-09-10-41-07.log";
+        "YouDemall Offline 1.4.0\nLog file: C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\logs\\2026-12-09-10-41-07.log";
       await navigator.clipboard?.writeText(text).catch(() => undefined);
       return { text };
     },
