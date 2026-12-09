@@ -352,7 +352,8 @@ administrator and the standard user alike, on both Server 2022 and 2025. The sam
 every start on Phase 1's runs, and some runs since pass every start too (all four starts in 5 to 14 seconds). When
 it fails, WebView2's setup appears to hang while holding Python's lock, so even the app's own watchdog can't run, and
 the check stops it at 240 seconds. The cause isn't known yet. Phase 3 has to find it before relying on the window
-start, starting with a real Windows PC (does it ever happen outside CI?) and WebView2's own logs.
+start, starting with a real Windows PC (does it ever happen outside CI?) and WebView2's own logs. Until then the
+packaging check reports a window that didn't load without failing the job; every other check still fails it.
 
 #### Still to check by hand
 
