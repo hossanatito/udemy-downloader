@@ -44,7 +44,7 @@ jobs:
           } elseif ("${{ inputs.version }}") {
             $ver = "${{ inputs.version }}".TrimStart("v")
           } else {
-            $ver = python -c "import re; print(re.search(r'VERSION = \"([^\"]+)\"', open('udemy_downloader/gui/bridge.py').read()).group(1))"
+            $ver = (Select-String -Path udemy_downloader/gui/bridge.py -Pattern '^VERSION = "([^"]+)"').Matches[0].Groups[1].Value
           }
           if (-not $ver) { throw "Could not resolve release version" }
           Write-Output "value=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append

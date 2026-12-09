@@ -96,7 +96,7 @@ jobs:
       - name: Build and verify Windows installer
         shell: pwsh
         run: |
-          $ver = python -c "import re; print(re.search(r'VERSION = \"([^\"]+)\"', open('udemy_downloader/gui/bridge.py').read()).group(1))"
+          $ver = (Select-String -Path udemy_downloader/gui/bridge.py -Pattern '^VERSION = "([^"]+)"').Matches[0].Groups[1].Value
           if (-not $ver) { throw "Could not read VERSION from udemy_downloader/gui/bridge.py" }
           pwsh packaging/build-installer.ps1 -Dist "packaging/dist/YouDemall Offline" -Out results -Version $ver
           $setup = "results\YouDemall-Offline-$ver-win64-setup.exe"
