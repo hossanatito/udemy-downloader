@@ -52,13 +52,12 @@ describe("copy", () => {
     expect(missing).toEqual([]);
   });
 
-  it("uses every key of the copy document, apart from later phases", () => {
+  it("uses every key of the copy document", () => {
     const text = sourceFiles(src)
       .map((file) => readFileSync(file, "utf8"))
       .join("\n");
-    const later = ["banner.update", "banner.update_get"]; // Phase 4: update check
     const unused = Object.keys(copy.text).filter(
-      (key) => !later.includes(key) && !text.includes(`"${key}"`) && !/^(course\.quality|settings\.theme)_/.test(key),
+      (key) => !text.includes(`"${key}"`) && !/^(course\.quality|settings\.theme)_/.test(key),
     );
     expect(unused).toEqual([]);
   });

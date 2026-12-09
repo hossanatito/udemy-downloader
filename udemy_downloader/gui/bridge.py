@@ -32,6 +32,7 @@ from udemy_downloader.gui import APP_NAME
 from udemy_downloader.gui.browsers import BY_ID, list_browsers
 from udemy_downloader.gui.messages import error_for, lecture_reason
 from udemy_downloader.gui.settings import SettingsStore, data_dir, system_language
+from udemy_downloader.gui.updates import check_for_update
 from udemy_downloader.parser import extract_subtitles
 from udemy_downloader.Udemy import Udemy
 
@@ -226,6 +227,7 @@ class Bridge:
         tools: Tools | None = None,
         make_udemy: Callable[..., Udemy] = Udemy,
         online: Callable[[], bool] = check_online,
+        update_checker: Callable[[str], dict | None] = check_for_update,
         log_folder: Path | None = None,
         watch_interval: float = 5.0,
     ):
@@ -234,6 +236,7 @@ class Bridge:
         self._tools = tools or Tools()
         self._make_udemy = make_udemy
         self._online = online
+        self._update_checker = update_checker
         self._watch_interval = watch_interval
         self._log = GuiLog(log_folder or data_dir() / "logs")
         self._pump = EventPump(self._send)
@@ -617,6 +620,9 @@ class Bridge:
         text = f"{APP_NAME} {VERSION}\nLog file: {self._log.path}"
         self._ui.copy(text)
         return {"text": text}
+
+    def check_update(self) -> dict | None:
+        return self._update_checker(VERSION)
 
     # --- helpers -----------------------------------------------------------------------------------------------
 

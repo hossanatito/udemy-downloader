@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
 import { connect } from "./bridge";
 import type { Bridge, Theme } from "./bridge/types";
-import { OfflineBanner, TopBar } from "./components/TopBar";
+import { OfflineBanner, TopBar, UpdateBanner } from "./components/TopBar";
 import { Dialog, Skeleton } from "./components/ui";
 import { t } from "./copy";
 import { Course, optionsFor } from "./screens/Course";
@@ -63,6 +63,9 @@ export function App() {
       if (!current) return;
       setBridge(connected);
       dispatch({ type: "loaded", app });
+      void connected.check_update?.().then((update) => {
+        if (current && update) dispatch({ type: "update", update });
+      });
       const step = new URLSearchParams(location.search).get("step");
       if (step) {
         await jumpTo(step, connected, dispatch);
@@ -116,6 +119,7 @@ export function App() {
       <div className="flex h-full min-w-0 flex-col">
         <TopBar />
         <OfflineBanner />
+        <UpdateBanner />
         {/* keyed so each step starts fresh and its title takes focus */}
         <div key={`${state.view}-${state.step}`} className="flex min-h-0 flex-1 flex-col">
           {screen}

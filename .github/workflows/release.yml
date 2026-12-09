@@ -1,0 +1,114 @@
+name: Release
+
+# Phase 4 of docs/GUI_PLAN.md: builds the Windows per-user installer (.exe with WebView2 bootstrapper),
+# the portable zip, and SHA256SUMS.txt, scans them with Microsoft Defender, and publishes them to the
+# GitHub Release on every v* tag.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version string for dry-run build (e.g. 0.1.0); defaults to udemy_downloader/gui/bridge.py VERSION"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  windows-release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+
+      - name: Resolve release version
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $ver = "${{ github.ref_name }}".TrimStart("v")
+          } elseif ("${{ inputs.version }}") {
+            $ver = "${{ inputs.version }}".TrimStart("v")
+          } else {
+            $ver = (Select-String -Path udemy_downloader/gui/bridge.py -Pattern '^VERSION = "([^"]+)"').Matches[0].Groups[1].Value
+          }
+          if (-not $ver) { throw "Could not resolve release version" }
+          Write-Output "value=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Release version: $ver"
+
+      - name: Build the frontend
+        working-directory: gui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Poetry, dependencies, PyInstaller and pywebview
+        run: |
+          pip install "poetry~=2.4"
+          poetry install --no-interaction --only main
+          poetry run pip install "pyinstaller==6.22.3" "pywebview==6.2.1"
+
+      - uses: actions/cache@v4
+        with:
+          path: packaging/build/tools
+          key: tools-${{ hashFiles('packaging/fetch_tools.py') }}
+
+      - name: Fetch the bundled tools
+        run: python packaging/fetch_tools.py packaging/build/tools
+
+      - name: Build app with PyInstaller
+        run: >
+          poetry run pyinstaller --noconfirm --distpath packaging/dist --workpath packaging/build/pyinstaller
+          packaging/youdemall.spec
+
+      - name: Build portable zip and Windows installer
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.version.outputs.value }}"
+          New-Item -ItemType Directory -Force release | Out-Null
+          Compress-Archive -Path "packaging/dist/YouDemall Offline" `
+            -DestinationPath "release/YouDemall-Offline-$ver-win64-portable.zip" `
+            -CompressionLevel Optimal -Force
+          pwsh packaging/build-installer.ps1 -Dist "packaging/dist/YouDemall Offline" -Out release -Version $ver
+
+      - name: Scan release files with Microsoft Defender
+        shell: pwsh
+        run: |
+          $mp = Join-Path $env:ProgramFiles "Windows Defender\MpCmdRun.exe"
+          & $mp -SignatureUpdate | Out-Null
+          & $mp -Scan -ScanType 3 -File (Resolve-Path release).Path -DisableRemediation
+          if ($LASTEXITCODE -ne 0) { throw "Defender scan failed with exit code $LASTEXITCODE" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: youdemall-release-${{ steps.version.outputs.value }}
+          path: release/
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $files = Get-ChildItem release -File | Select-Object -ExpandProperty FullName
+          if (gh release view $tag 2>$null) {
+            gh release upload $tag @files --clobber
+          } else {
+            gh release create $tag @files --generate-notes --title "YouDemall Offline $tag"
+          }

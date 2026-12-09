@@ -1,7 +1,8 @@
-import { CheckIcon, GearSixIcon, WifiSlashIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, CheckIcon, GearSixIcon, WifiSlashIcon } from "@phosphor-icons/react";
 import { t } from "../copy";
 import { useApp } from "../state/context";
 import { STEPS, type Step } from "../state/store";
+import { Button } from "./ui";
 
 const NAMES: Record<Step, string> = {
   sign_in: "steps.sign_in",
@@ -95,6 +96,24 @@ export function OfflineBanner() {
     <div role="status" className="flex items-center gap-3 bg-warning-soft px-6 py-3 font-medium text-warning">
       <WifiSlashIcon size={22} aria-hidden className="shrink-0" />
       {t("banner.offline")}
+    </div>
+  );
+}
+
+export function UpdateBanner() {
+  const { bridge, state } = useApp();
+  if (!state.update) return null;
+  const { url } = state.update;
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center justify-between gap-3 border-b border-divider bg-accent-soft px-6 py-2 text-accent-text"
+    >
+      <span className="font-medium">{t("banner.update")}</span>
+      <Button variant="link" onClick={() => void bridge.open_url(url)}>
+        {t("banner.update_get")}
+        <ArrowSquareOutIcon size={16} aria-hidden />
+      </Button>
     </div>
   );
 }

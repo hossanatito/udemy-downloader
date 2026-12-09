@@ -93,6 +93,32 @@ jobs:
       - name: Check the package
         run: pwsh packaging/check-package.ps1 -Dist "packaging/dist/YouDemall Offline" -Out results
 
+      - name: Build and verify Windows installer
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path udemy_downloader/gui/bridge.py -Pattern '^VERSION = "([^"]+)"').Matches[0].Groups[1].Value
+          if (-not $ver) { throw "Could not read VERSION from udemy_downloader/gui/bridge.py" }
+          pwsh packaging/build-installer.ps1 -Dist "packaging/dist/YouDemall Offline" -Out results -Version $ver
+          $setup = "results\YouDemall-Offline-$ver-win64-setup.exe"
+          $installDir = Join-Path $env:LOCALAPPDATA "Programs\YouDemall Offline"
+          Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          if (-not (Test-Path (Join-Path $installDir "YouDemall Offline.exe"))) {
+            throw "Installer did not create YouDemall Offline.exe in $installDir"
+          }
+          $shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\YouDemall Offline.lnk"
+          if (-not (Test-Path $shortcut)) {
+            throw "Installer did not create Start menu shortcut at $shortcut"
+          }
+          $uninstaller = Join-Path $installDir "unins000.exe"
+          if (-not (Test-Path $uninstaller)) {
+            throw "Uninstaller not found at $uninstaller"
+          }
+          Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          if (Test-Path (Join-Path $installDir "YouDemall Offline.exe")) {
+            throw "Uninstaller did not remove YouDemall Offline.exe"
+          }
+          Write-Host "Per-user install, Start menu shortcut, and uninstall verified cleanly."
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

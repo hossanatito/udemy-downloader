@@ -24,7 +24,7 @@ When every box in a track is ticked, set its status in the table below to ✅ Do
 | 2 | B | Screens against a mocked bridge | `gui/` (frontend) | ✅ Done |
 | 2 | C | Settings and sign-in | `udemy_downloader/gui/settings.py` | ✅ Done |
 | 3 | — | Wire up, states, accessibility | frontend + bridge | 🟨 In progress |
-| 4 | — | Installers and distribution | `packaging/`, CI | ⬜ Not started |
+| 4 | — | Installers and distribution | `packaging/`, CI | 🟨 In progress |
 | 5 | — | Usability test, docs and release | `README.md`, `docs/` | ⬜ Not started |
 
 Legend: ⬜ Not started · 🟨 In progress · ✅ Done
@@ -455,14 +455,19 @@ a Prettier check and the build in a new `frontend` job.
 
 ## Phase 4: Installers and distribution
 
-- [ ] A Windows installer (`.exe` or `.msi`) that installs for the current user without needing administrator
+- [x] A Windows installer (`.exe` or `.msi`) that installs for the current user without needing administrator
       rights, adds a Start menu shortcut and has a normal uninstaller. Built by GitHub Actions on every release
-      tag.
+      tag. _Done: `packaging/installer.iss` (Inno Setup 6, `PrivilegesRequired=lowest`, automatic WebView2
+      bootstrapper for Windows 10), `packaging/build-installer.ps1`, `.github/workflows/release.yml`, and
+      silent install/uninstall verification in `.github/workflows/windows.yml`._
 - [ ] Code signing with a Windows code-signing certificate. Without it, Windows SmartScreen shows an "unknown
       publisher" warning that puts off exactly this audience. If you ship unsigned at first, add step-by-step
-      screenshots for getting past the warning.
-- [ ] An "update available" notice that checks GitHub releases (no automatic installs).
-- [ ] Checksums published with each release.
+      screenshots for getting past the warning. _Unsigned for now per Phase 0; step-by-step guide added in
+      `docs/gui/smartscreen.md` (Windows 11 screenshots to attach in Phase 5)._
+- [x] An "update available" notice that checks GitHub releases (no automatic installs). _Done:
+      `udemy_downloader/gui/updates.py`, `Bridge.check_update()`, and `UpdateBanner` in `gui/src/components/TopBar.tsx`._
+- [x] Checksums published with each release. _Done: `packaging/build-installer.ps1` and `.github/workflows/release.yml`
+      generate and attach `SHA256SUMS.txt`._
 
 ## Phase 5: Usability test and release
 

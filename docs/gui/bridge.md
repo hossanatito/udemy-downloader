@@ -44,6 +44,7 @@ page as `window.pywebview.api`. This page is the contract between the two. The T
 | `open_url(url)` | nothing | Only `https://` addresses. |
 | `open_log_folder()` | nothing | |
 | `copy_details()` | `{text}` | Copies the app version and the log file's path. |
+| `check_update()` | `{version, url}` or `null` | Checks GitHub Releases once for a newer version (never installs automatically). |
 | `close_window()` | nothing | Only in the app (not the mock): stops any download and closes. |
 
 ### Shapes

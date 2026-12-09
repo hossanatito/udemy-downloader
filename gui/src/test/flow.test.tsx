@@ -172,4 +172,22 @@ describe("the app", () => {
     const parallel = screen.getByRole("combobox", { name: "Downloads at the same time" });
     expect(parallel.getAttribute("aria-describedby")).toBe("parallel-help");
   });
+
+  it("shows the update banner when a newer release is available", async () => {
+    history.replaceState(null, "", "/?scenario=update&speed=1000");
+    const mock = createMockBridge();
+    const opened: string[] = [];
+    mock.open_url = async (url) => {
+      opened.push(url);
+    };
+    window.pywebview = { api: mock };
+    try {
+      render(<App />);
+      await screen.findByText("A new version is available.");
+      fireEvent.click(screen.getByRole("button", { name: "Get it" }));
+      expect(opened).toEqual(["https://github.com/hossanatito/udemy-downloader/releases/latest"]);
+    } finally {
+      delete window.pywebview;
+    }
+  });
 });

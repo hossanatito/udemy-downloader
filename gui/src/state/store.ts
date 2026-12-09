@@ -10,6 +10,7 @@ import type {
   PlannedLecture,
   Reason,
   Settings,
+  UpdateInfo,
 } from "../bridge/types";
 
 export const STEPS = ["sign_in", "course", "download", "done"] as const;
@@ -55,6 +56,7 @@ export type State = {
   download: Download | null;
   result: RunFinished | null;
   online: boolean;
+  update: UpdateInfo | null;
   closeAsked: boolean;
 };
 
@@ -68,6 +70,7 @@ export const initialState: State = {
   download: null,
   result: null,
   online: true,
+  update: null,
   closeAsked: false,
 };
 
@@ -80,6 +83,7 @@ export type Action =
   | { type: "course"; course: Course | null }
   | { type: "started"; lectures: PlannedLecture[]; folder: string; at: number }
   | { type: "events"; events: BridgeEvent[] }
+  | { type: "update"; update: UpdateInfo | null }
   | { type: "close_asked"; asked: boolean };
 
 const STATUS: Record<LectureResult, LectureStatus> = {
@@ -188,6 +192,8 @@ export function reduce(state: State, action: Action): State {
       };
     case "events":
       return action.events.reduce(applyEvent, state);
+    case "update":
+      return { ...state, update: action.update };
     case "close_asked":
       return { ...state, closeAsked: action.asked };
   }
