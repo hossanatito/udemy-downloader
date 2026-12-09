@@ -293,17 +293,66 @@ Done. Everything is in [`docs/gui/`](gui/README.md).
 
 ### Track 1C: Packaging spike
 
-- [ ] A "hello world" pywebview window packaged with PyInstaller for Windows (64-bit), built on a Windows runner
-      in GitHub Actions.
-- [ ] Bundle the Windows builds of ffmpeg (GPL, with libx265), aria2c and yt-dlp and check they run from inside the package,
-      including from a folder whose path has spaces and non-English characters.
+The spike is in [`packaging/`](../packaging/README.md), and the `Windows` workflow
+(`.github/workflows/windows.yml`) runs it on every push. Everything a GitHub Windows runner can check passed on
+Windows Server 2022 (built on Windows 10) and Windows Server 2025 (built on Windows 11) on 2026-12-09. What needs
+real PCs is listed under "Still to check by hand" below.
+
+- [x] A "hello world" pywebview window packaged with PyInstaller for Windows (64-bit), built on a Windows runner
+      in GitHub Actions. _`packaging/spike/`: one folder, no console window, the app icon, the 1B tokens and
+      Geist (the self-test checks the font loaded). pywebview 6.2.1, PyInstaller 6.22.3, Python 3.13._
+- [x] Bundle the Windows builds of ffmpeg (GPL, with libx265), aria2c and yt-dlp and check they run from inside the package,
+      including from a folder whose path has spaces and non-English characters. _`packaging/fetch_tools.py` pins
+      FFmpeg 8.1.2 (Gyan Doshi's essentials build: libx265, NVENC, QSV and AMF all built in), aria2 1.37.0 and
+      yt-dlp 2026.12.06 by SHA-256, with their licences and a `tools.json` for the About screen. ffprobe and ffplay
+      are left out (200 MB, not used). All three run from `Kurs wideo ü 日本 é`, and the downloader with its compiled
+      parts (curl_cffi, pywidevine, browser_cookie3) loads inside the package._
 - [ ] On Windows, check what Phase 1A could only test on Linux: Stop ends aria2c and yt-dlp with everything they
       started (`taskkill /T`), the progress of aria2c's control file (version 0 files use the machine's byte order),
       and `--h265-encoder auto` on an NVIDIA, an Intel and an AMD PC, and on one without a working encoder.
-- [ ] Measure installer size and start-up time, and record them in this document.
-- [ ] Check that WebView2 is present or installed automatically on Windows 10 and 11.
-- [ ] Check the app runs for a standard (non-administrator) Windows user and isn't flagged by Microsoft
-      Defender.
+      _Done on the runner: the whole test suite (859 tests) passes on Windows with the bundled tools on `PATH` and
+      none skipped, including Stop ending a process and the one it started, the real aria2c's progress from its
+      control file, stopping and resuming the real aria2c, and `auto` falling back to libx265 on a PC without a
+      graphics card encoder. Still to do: the NVIDIA, Intel and AMD PCs (see below)._
+- [x] Measure installer size and start-up time, and record them in this document. _See the table below. There's no
+      installer until Phase 4; the zipped package stands in for it._
+- [ ] Check that WebView2 is present or installed automatically on Windows 10 and 11. _Present on both runners
+      (WebView2 131 on Server 2022, 158 on Server 2025), and the window opened on both. Not yet checked: a Windows
+      10 PC without WebView2. The Phase 4 installer must include Microsoft's WebView2 bootstrapper for that case._
+- [x] Check the app runs for a standard (non-administrator) Windows user and isn't flagged by Microsoft
+      Defender. _A new standard user ran the full self-test, window included, from `C:\Users\Public`. A Defender
+      custom scan of the package with current signatures found nothing. The runners have real-time protection off,
+      and SmartScreen's "unrecognised app" warning for an unsigned download can't be tested there (see Phase 4)._
+
+#### Measurements
+
+| | Windows Server 2022 | Windows Server 2025 |
+| - | ------------------- | ------------------- |
+| Package, unpacked | 185 MB | 185 MB |
+| Package, zipped | 96 MB | 96 MB |
+| ffmpeg.exe / yt-dlp.exe / aria2c.exe | 97 / 23 / 5 MB | 97 / 23 / 5 MB |
+| Window open and page loaded, first start | 8.7 s | 31.6 s |
+| Window open and page loaded, second start | 4.4 s | 8.4 s |
+| The same as a new standard user | 2.0 s | 28.2 s |
+| WebView2 | 131.0.2903.86 | 158.0.4370.45 |
+| Defender scan | Nothing found | Nothing found |
+
+The times are from shared cloud machines without a graphics card. They vary a lot between runs and are slower than
+a home PC, so treat them as an upper bound. Even so, the first start on a new Windows profile can take long while
+WebView2 sets up its data folder. **Consequence for Phase 2:** show a native "Starting…" window or splash at
+once, so a slow first start never looks like nothing happened. ffmpeg is half the package; a build without unused
+codecs could halve it later, but that's an optimisation, not a blocker.
+
+#### Still to check by hand
+
+These need real PCs, which GitHub's runners don't have. Download the `youdemall-spike-*` artifact from the
+`Windows` workflow, unzip it and run `"YouDemall Offline.exe" --self-test results.json`:
+
+- [ ] A PC with an NVIDIA graphics card: `auto_encoder` should be `nvenc`.
+- [ ] A PC with Intel graphics: `qsv`. A PC with an AMD graphics card: `amf`.
+- [ ] A Windows 10 PC without WebView2, to see the error the window shows (the installer will prevent this).
+- [ ] An ordinary Windows 11 PC with Defender's real-time protection on, downloaded through a browser, to see
+      SmartScreen's warning for an unsigned app.
 
 ## Phase 2: Build (all tracks in parallel)
 
