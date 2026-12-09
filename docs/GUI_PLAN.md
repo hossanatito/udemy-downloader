@@ -347,6 +347,13 @@ Later runs showed the check itself was flaky: a standard user's first window too
 2022, and `Start-Process -Wait` hung for hours when a WebView2 helper process outlived the app. The check now waits
 for the app alone with a time limit, the window gets 150 seconds, and the job stops after 30 minutes.
 
+**Open problem:** since 9 December the spike's window sometimes never loads its page on the runners, for the
+administrator and the standard user alike, on both Server 2022 and 2025. The same image and WebView2 version passed
+every start on Phase 1's runs, and some runs since pass every start too (all four starts in 5 to 14 seconds). When
+it fails, WebView2's setup appears to hang while holding Python's lock, so even the app's own watchdog can't run, and
+the check stops it at 240 seconds. The cause isn't known yet. Phase 3 has to find it before relying on the window
+start, starting with a real Windows PC (does it ever happen outside CI?) and WebView2's own logs.
+
 #### Still to check by hand
 
 These need real PCs, which GitHub's runners don't have. Download the `youdemall-spike-*` artifact from the
