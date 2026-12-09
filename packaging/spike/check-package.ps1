@@ -75,6 +75,13 @@ try {
     Copy-Item -Recurse -Force $Dist $public
     icacls $public /grant "Users:(OI)(CI)M" /T /Q | Out-Null
     $credential = New-Object System.Management.Automation.PSCredential($name, $secure)
+    # Start-Process -Credential passes on this (administrator) session's environment, whose TEMP the standard user
+    # can't write to; a real user has their own, so give this one theirs
+    $userTemp = "C:\Users\Public\ydstandard-temp"
+    New-Item -ItemType Directory -Force $userTemp | Out-Null
+    icacls $userTemp /grant "${name}:(OI)(CI)F" /Q | Out-Null
+    $savedTemp, $savedTmp = $env:TEMP, $env:TMP
+    $env:TEMP, $env:TMP = $userTemp, $userTemp
     $userExe = Join-Path $public "YouDemall Offline\YouDemall Offline.exe"
     foreach ($mode in "no-window", "window") {
         $file = Join-Path $public "standard-user-$mode.json"
@@ -88,6 +95,7 @@ try {
         if (Test-Path $file) { Copy-Item $file $Out }
         Add-Results "Standard user, $mode" $file $run
     }
+    $env:TEMP, $env:TMP = $savedTemp, $savedTmp
 } catch {
     $lines += "### Standard user", "", "Couldn't run as a standard user here: $($_.Exception.Message)", ""
     $failed += "Standard user"
