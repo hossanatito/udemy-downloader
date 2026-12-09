@@ -5,7 +5,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## Unreleased
 
+## 1.4.0 - 2026-12-09
+
+First release of **YouDemall Offline**, the Windows 10 and 11 (64-bit) desktop app for non-technical users, packaged
+as a single per-user installer with FFmpeg (GPL + libx265), aria2c and yt-dlp bundled, alongside core embeddability
+and CLI improvements.
+
 ### Added
+
+-   User documentation for the desktop app: a "For non-technical users" section with screenshots at the top of
+    `README.md`, a plain-language help page (`docs/gui/help.md`), a Windows SmartScreen guide
+    (`docs/gui/smartscreen.md`), and a 5-user usability test sheet (`docs/gui/usability-test.md`).
 
 -   `--h265-encoder` picks the H.265 encoder: `libx265` (the default), `nvenc` (NVIDIA), `qsv` (Intel), `amf`
     (AMD), or `auto`, which tries the graphics card encoders once with a tiny test encode and uses the first that

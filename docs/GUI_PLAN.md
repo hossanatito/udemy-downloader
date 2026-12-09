@@ -25,7 +25,7 @@ When every box in a track is ticked, set its status in the table below to ✅ Do
 | 2 | C | Settings and sign-in | `udemy_downloader/gui/settings.py` | ✅ Done |
 | 3 | — | Wire up, states, accessibility | frontend + bridge | 🟨 In progress |
 | 4 | — | Installers and distribution | `packaging/`, CI | 🟨 In progress |
-| 5 | — | Usability test, docs and release | `README.md`, `docs/` | ⬜ Not started |
+| 5 | — | Usability test, docs and release | `README.md`, `docs/` | 🟨 In progress |
 
 Legend: ⬜ Not started · 🟨 In progress · ✅ Done
 
@@ -472,10 +472,13 @@ a Prettier check and the build in a new `frontend` job.
 ## Phase 5: Usability test and release
 
 - [ ] Test with at least 5 non-technical people using the success measure above. Write down where each one
-      gets stuck, fix the top problems, and test again.
-- [ ] A "For non-technical users" section at the top of the README with download links and screenshots.
-- [ ] A short help page: signing in, choosing quality, what "protected" means, where files go.
-- [ ] Release notes and a version bump.
+      gets stuck, fix the top problems, and test again. _Facilitator sheet ready in `docs/gui/usability-test.md`._
+- [x] A "For non-technical users" section at the top of the README with download links and screenshots. _Done:
+      `README.md`._
+- [x] A short help page: signing in, choosing quality, what "protected" means, where files go. _Done:
+      `docs/gui/help.md`._
+- [x] Release notes and a version bump. _Done: bumped to `1.4.0` across `pyproject.toml`, `udemy_downloader/gui/bridge.py`,
+      `gui/package.json` and `packaging/`; release notes finalized in `CHANGELOG.md` (ready to tag `v1.4.0`)._
 
 ---
 

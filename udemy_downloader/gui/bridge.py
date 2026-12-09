@@ -38,7 +38,7 @@ from udemy_downloader.Udemy import Udemy
 
 logger = logging.getLogger(f"{LOGGER_NAME}.gui")
 
-VERSION = "0.1.0"
+VERSION = "1.4.0"
 # at most this many batches of events a second reach the page
 EVENTS_PER_SECOND = 10
 LOGS_KEPT = 20
