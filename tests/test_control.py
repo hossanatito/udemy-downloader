@@ -1,6 +1,7 @@
 """Tests for stopping and pausing a run (control.py) as run_logged and the tools see it."""
 
 import logging
+import os
 import sys
 import threading
 import time
@@ -189,3 +190,32 @@ def test_stopping_a_paused_run_ends_it_without_starting_anything(tmp_path):
     assert isinstance(result["error"], Cancelled)
     assert not marker.exists()
     assert not control.paused
+
+
+def test_every_tool_is_started_without_a_console_window():
+    """In the windowed desktop app every tool would otherwise flash a console window on Windows."""
+    import ast
+    from pathlib import Path
+
+    import udemy_downloader
+
+    calls = []
+    for source in Path(udemy_downloader.__file__).parent.glob("*.py"):
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "subprocess"
+                and node.func.attr in {"Popen", "run", "call", "check_call", "check_output"}
+            ):
+                keywords = {keyword.arg for keyword in node.keywords}
+                calls.append((f"{source.name}:{node.lineno}", "creationflags" in keywords))
+    assert len(calls) >= 5
+    assert [where for where, ok in calls if not ok] == []
+
+
+def test_no_window_is_only_set_on_windows():
+    from udemy_downloader.control import NO_WINDOW
+
+    assert NO_WINDOW == (0x08000000 if os.name == "nt" else 0)

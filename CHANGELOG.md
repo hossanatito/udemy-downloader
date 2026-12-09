@@ -21,6 +21,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+-   When the sign in can't be read from the browser (for example Chrome has its cookie database locked) or the
+    cookies file is missing or isn't a cookies.txt file, the run stops with a message naming the browser and what
+    to try instead of a Python traceback (`CookiesUnreadable`, a kind of `NotSignedIn`).
+-   ffmpeg, aria2c, yt-dlp and the other tools are started without a console window on Windows, so the planned
+    desktop app doesn't flash one for each lecture. The command line is unaffected.
 -   Errors that stop a run are now raised as typed exceptions (`udemy_downloader/errors.py`) instead of ending the
     program from deep inside the code. The command line logs the same messages and exits with the same codes as
     before; other programs (such as the planned desktop app) can catch them.

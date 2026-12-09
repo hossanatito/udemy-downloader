@@ -16,6 +16,7 @@ from udemy_downloader.errors import (
     BlockedByUdemy,
     Cancelled,
     ConfirmationUnavailable,
+    CookiesUnreadable,
     CourseNotFound,
     KeyfileError,
     NotSignedIn,
@@ -123,6 +124,42 @@ def test_cookies_from_a_file_are_used_and_expired_ones_are_dropped(make_app):
     assert [cookie.name for cookie in app.cj] == ["access_token"]
     assert app.session._session.cookies.get("access_token") == "the-session-token"
     assert [key for key in app.session._headers if key.lower() == "authorization"] == []
+
+
+def test_a_missing_cookies_file_is_reported_as_unreadable(make_app):
+    app = make_app(browser="file")
+
+    with pytest.raises(CookiesUnreadable) as error:
+        app.update_auth()
+
+    assert error.value.browser == "file"
+    assert isinstance(error.value, NotSignedIn)
+    assert "couldn't be read" in str(error.value)
+
+
+def test_a_file_that_isnt_a_cookies_file_is_reported_as_unreadable(make_app):
+    app = make_app(browser="file")
+    app.cookies_path.write_text("<html>not cookies</html>", encoding="utf8")
+
+    with pytest.raises(CookiesUnreadable):
+        app.update_auth()
+
+
+def test_a_browser_whose_cookies_cant_be_read_is_reported_with_its_name(make_app, monkeypatch):
+    """browser_cookie3 raises untyped errors, e.g. when Chrome has its cookie database locked."""
+    import udemy_downloader.Udemy as udemy_module
+
+    def locked(domain_name):
+        raise PermissionError("database is locked")
+
+    monkeypatch.setattr(udemy_module.browser_cookie3, "chrome", locked)
+    app = make_app(browser="chrome")
+
+    with pytest.raises(CookiesUnreadable) as error:
+        app.update_auth()
+
+    assert error.value.browser == "chrome"
+    assert "chrome" in str(error.value) and "database is locked" in str(error.value)
 
 
 def test_a_visit_that_udemy_turns_away_stops_the_run(make_app, monkeypatch, logs):

@@ -22,6 +22,7 @@ from udemy_downloader.downloader import MediaDownloader
 from udemy_downloader.errors import (
     BlockedByUdemy,
     Cancelled,
+    CookiesUnreadable,
     CourseNotFound,
     InvalidCourseUrl,
     KeyfileError,
@@ -218,13 +219,26 @@ class Udemy:
                 self.cj = MozillaCookieJar(self.cookies_path)
                 # exported cookie files mark session cookies with expiry 0, which python treats as expired,
                 # so load everything and only drop cookies that really have expired
-                self.cj.load(ignore_discard=True, ignore_expires=True)
+                try:
+                    self.cj.load(ignore_discard=True, ignore_expires=True)
+                except OSError as error:  # missing, unreadable, or not a cookies.txt file (LoadError)
+                    raise CookiesUnreadable(
+                        f"The cookies file {self.cookies_path} couldn't be read: {error}", browser="file"
+                    ) from error
                 now = time.time()
                 for cookie in list(self.cj):
                     if cookie.expires and cookie.expires < now:
                         self.cj.clear(cookie.domain, cookie.path, cookie.name)
             else:
-                self.cj = getattr(browser_cookie3, self.config.browser)(domain_name="udemy.com")
+                try:
+                    self.cj = getattr(browser_cookie3, self.config.browser)(domain_name="udemy.com")
+                except Exception as error:  # noqa: BLE001 - browser_cookie3 raises many kinds, none of them typed
+                    raise CookiesUnreadable(
+                        f"Couldn't read the Udemy cookies from {self.config.browser}: {error}. "
+                        "Close the browser and try again, use another browser, or export a cookies.txt file "
+                        "and use --browser file.",
+                        browser=self.config.browser,
+                    ) from error
 
             self.session.set_cookiejar(self.cj)
 

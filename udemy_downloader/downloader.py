@@ -19,6 +19,7 @@ from udemy_downloader.constants import (
     NVENC_PRESETS,
     QSV_PRESETS,
 )
+from udemy_downloader.control import NO_WINDOW
 from udemy_downloader.errors import Cancelled
 from udemy_downloader.progress import YTDLP_PROGRESS_ARGS
 from udemy_downloader.utils import download_aria, extract_pssh, fix_empty_saiz, is_downloaded, run_logged
@@ -45,7 +46,9 @@ def gpu_encoder_works(ffmpeg: str, encoder: str) -> bool:
         "-",
     ]
     try:
-        result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        result = subprocess.run(
+            command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, creationflags=NO_WINDOW
+        )
     except (OSError, subprocess.SubprocessError):
         return False
     return result.returncode == 0

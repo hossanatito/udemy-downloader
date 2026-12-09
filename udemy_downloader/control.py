@@ -118,6 +118,11 @@ def _child_pids(pid: int) -> list[int]:
     return [grandchild for child in children for grandchild in [child, *_child_pids(child)]]
 
 
+# Every tool is started with this, so a windowed app (the desktop app built with PyInstaller) doesn't flash a console
+# window for each one. 0 (no flags) everywhere but Windows.
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
 def terminate_process_tree(process: subprocess.Popen) -> None:
     """End a tool and the programs it started (yt-dlp starts aria2c and ffmpeg)."""
     if process.poll() is not None:
@@ -128,7 +133,7 @@ def terminate_process_tree(process: subprocess.Popen) -> None:
             ["taskkill", "/PID", str(process.pid), "/T", "/F"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            creationflags=NO_WINDOW,
         )
         return
     for pid in reversed(_child_pids(process.pid)):

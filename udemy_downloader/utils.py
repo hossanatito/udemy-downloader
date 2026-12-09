@@ -11,7 +11,7 @@ import demoji
 from pywidevine.pssh import PSSH
 
 from udemy_downloader.constants import LOGGER_NAME
-from udemy_downloader.control import CANCELLED_MESSAGE, current_control
+from udemy_downloader.control import CANCELLED_MESSAGE, NO_WINDOW, current_control
 from udemy_downloader.errors import Cancelled
 from udemy_downloader.progress import Aria2Watcher, parse_progress
 
@@ -278,7 +278,9 @@ def run_logged(args, prefix: str, label: str | None = None, env: dict[str, str] 
     """
     control = current_control()
     control.checkpoint()
-    process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+    process = subprocess.Popen(
+        args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, creationflags=NO_WINDOW
+    )
     control.attach(process)
     try:
         lines = log_subprocess_output(prefix, process.stdout, label)
@@ -301,7 +303,9 @@ def is_downloaded(path) -> bool:
 
 def check_for_aria(aria2c: str = "aria2c"):
     try:
-        subprocess.Popen([aria2c, "-v"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
+        subprocess.Popen(
+            [aria2c, "-v"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW
+        ).wait()
         return True
     except FileNotFoundError:
         return False
@@ -320,6 +324,7 @@ def check_for_ffmpeg(ffmpeg: str = "ffmpeg"):
             stderr=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
+            creationflags=NO_WINDOW,
         )
         # Parse the first line of the output to extract the version
         first_line = result.stdout.splitlines()[0] if result.stdout else result.stderr.splitlines()[0]

@@ -32,6 +32,14 @@ class NotSignedIn(UnexpectedResponse):
     """No way to sign in was given, or Udemy refused the token or cookies"""
 
 
+class CookiesUnreadable(NotSignedIn):
+    """The sign in couldn't be read from the browser, or the cookies file couldn't be loaded"""
+
+    def __init__(self, message: str, browser: str):
+        super().__init__(message)
+        self.browser = browser
+
+
 class BlockedByUdemy(UnexpectedResponse):
     """Udemy (or Cloudflare in front of it) is turning the requests away"""
 
