@@ -5,6 +5,21 @@ All notable changes to this project are documented here. The format is based on
 
 ## Unreleased
 
+## 1.4.3 - 2026-12-09
+
+### Fixed
+
+-   Fixed Firefox sign-in detection when Firefox is open or on Firefox 142+: cookies are now read with
+    `cookies.sqlite-wal`/`-shm` sidecars, schema v16 millisecond expiry timestamps are normalized, and all
+    profiles (including Microsoft Store Firefox on Windows and XDG `~/.config/mozilla/firefox` on Linux) are
+    checked to find the signed-in profile.
+-   Fixed HLS lectures hanging indefinitely at `0 bytes saved`: dropped `--force-ipv4`, added `--ignore-config`,
+    `--socket-timeout 30`, `--retries 3`, `--fragment-retries 3`, and `--abort-on-unavailable-fragments`, and
+    passed `stdin=DEVNULL` to child tools.
+-   Surfaced subprocess warnings/retries in the GUI log in real time and logged the last tool output lines on
+    cancellation so download failures are never silent.
+-   Prevented repeated Enter presses on the Course screen from triggering concurrent duplicate course loads.
+
 ## 1.4.2 - 2026-12-09
 
 ### Fixed

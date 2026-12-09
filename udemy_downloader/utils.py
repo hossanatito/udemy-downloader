@@ -245,13 +245,17 @@ def deEmojify(inputStr: str):
 _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 
 
+_SUBPROCESS_WARN = re.compile(r"(?:^|\s)(?:ERROR:|WARNING:|Got error:|Retrying\b)", re.IGNORECASE)
+
+
 # from https://stackoverflow.com/a/21978778/9785713
 def log_subprocess_output(prefix: str, pipe: IO[bytes], label: str | None = None) -> list[str]:
     """
     Write a subprocess's output to the debug log and return the lines.
 
     yt-dlp's progress lines are sent as FileProgress events to the current run instead, the log would fill up with
-    them.
+    them. Warnings and retry/error lines are logged at WARNING level so they appear in the GUI log even while a tool
+    is still running.
     """
     control = current_control()
     lines = []
@@ -262,7 +266,10 @@ def log_subprocess_output(prefix: str, pipe: IO[bytes], label: str | None = None
             control.emit(progress)
             continue
         lines.append(text)
-        logger.debug("[%s]: %r", prefix, text)
+        if text and _SUBPROCESS_WARN.search(text):
+            logger.warning("[%s] %s", prefix, text)
+        else:
+            logger.debug("[%s]: %r", prefix, text)
     return lines
 
 
@@ -279,7 +286,12 @@ def run_logged(args, prefix: str, label: str | None = None, env: dict[str, str] 
     control = current_control()
     control.checkpoint()
     process = subprocess.Popen(
-        args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, creationflags=NO_WINDOW
+        args,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=env,
+        creationflags=NO_WINDOW,
     )
     control.attach(process)
     try:
@@ -288,6 +300,8 @@ def run_logged(args, prefix: str, label: str | None = None, env: dict[str, str] 
     finally:
         control.detach()
     if control.cancelled:
+        if lines:
+            logger.info("[%s] cancelled, last lines of output:\n%s", prefix, "\n".join(lines[-15:]))
         raise Cancelled(CANCELLED_MESSAGE)
     if ret_code != 0:
         # the reason for a failure shouldn't only be visible with --log-level DEBUG

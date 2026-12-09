@@ -114,7 +114,7 @@ export function Course() {
               aria-invalid={Boolean(linkError)}
               onChange={(event) => setUrl(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && isCourseLink(url)) void load(url.trim());
+                if (event.key === "Enter" && !loading && isCourseLink(url)) void load(url.trim());
               }}
               className={`h-11 w-full rounded-control border bg-bg pr-3.5 pl-10 text-text transition-colors duration-150 ease-token ${
                 linkError ? "border-danger" : "border-strong hover:border-text/50"
