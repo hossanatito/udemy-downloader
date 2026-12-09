@@ -67,7 +67,9 @@ class Udemy:
         confirm: Confirm = terminal_confirm,
         on_event: OnEvent = ignore_event,
         control: RunControl | None = None,
+        configure_logging: bool = True,
     ):
+        """configure_logging=False leaves the log handlers to the caller (the desktop app has no console)."""
         self.config = config
         # asks yes/no questions: in the terminal for the command line, in a dialog for the desktop app
         self.confirm = confirm
@@ -112,14 +114,12 @@ class Udemy:
         self.saved_dir.mkdir(parents=True, exist_ok=True)
         self.devices_dir.mkdir(parents=True, exist_ok=True)
 
-        self.init_logger()
+        if configure_logging:
+            self.init_logger()
+        else:
+            self.logger = logging.getLogger(LOGGER_NAME)
 
-        self.lang = config.lang
-        if not self.lang and config.download_captions:
-            self.logger.warning(
-                "You have requested captions be downloaded but have not specified a language, defaulting to English (en)."
-            )
-            self.lang = "en"
+        self.lang = self._caption_language()
 
         # Process the chapter filter
         if config.chapter_filter_raw:
@@ -137,7 +137,18 @@ class Udemy:
 
         self.session = Session(HEADERS)
         self.api = UdemyAPI(self.session, self.logger)
-        self.downloader = MediaDownloader(
+        self.downloader = self._make_downloader()
+
+    def _caption_language(self) -> str | None:
+        if not self.config.lang and self.config.download_captions:
+            self.logger.warning(
+                "You have requested captions be downloaded but have not specified a language, defaulting to English (en)."
+            )
+            return "en"
+        return self.config.lang
+
+    def _make_downloader(self) -> MediaDownloader:
+        return MediaDownloader(
             self.config,
             self.api,
             self.keys,
@@ -146,6 +157,12 @@ class Udemy:
             cdm=self.cdm,
             logger=self.logger,
         )
+
+    def refresh_from_config(self) -> None:
+        """Pick up changes made to self.config since it was created: the desktop app changes the options for each
+        download but keeps the signed in session and the fetched course."""
+        self.lang = self._caption_language()
+        self.downloader = self._make_downloader()
 
     @staticmethod
     def _empty_summary() -> dict:
@@ -196,11 +213,14 @@ class Udemy:
         else:
             self.logger.warning("Failed to extract FFmpeg version.")
 
-    def visit(self) -> None:
-        parsed = extract_course_name(self.config.course_url)
-        if not parsed:
-            raise InvalidCourseUrl(f"Could not extract portal name from URL: {self.config.course_url}")
-        portal_name, _ = parsed
+    def visit(self, portal_name: str | None = None) -> None:
+        """Open a session with Udemy: the course link's portal, or the given one (the app signs in before there is
+        a course link)."""
+        if portal_name is None:
+            parsed = extract_course_name(self.config.course_url)
+            if not parsed:
+                raise InvalidCourseUrl(f"Could not extract portal name from URL: {self.config.course_url}")
+            portal_name, _ = parsed
         if not self.session.visit(portal_name):
             raise BlockedByUdemy(
                 "> Visit request failed, Udemy's Cloudflare protection may be blocking requests. Try again later."
@@ -336,15 +356,7 @@ class Udemy:
             self.session.terminate()
             self.logger.info("> Session Terminated.")
 
-        self.parsed_data = parse_course_data(
-            self.course_data,
-            course_id=self.course_id,
-            course_title=self.course_title,
-            course_slug=self.course_slug,
-            portal_name=self.portal_name,
-            use_continuous_lecture_numbers=self.config.use_continuous_lecture_numbers,
-            logger=self.logger,
-        )
+        self.parse_course()
 
         if self.config.save_to_file:
             self.save_parsed_file()
@@ -354,6 +366,18 @@ class Udemy:
             self.print_course_info()
         else:
             self.process_parsed_content()
+
+    def parse_course(self) -> None:
+        """Group the fetched course into chapters and lectures (parsed_data), without downloading anything."""
+        self.parsed_data = parse_course_data(
+            self.course_data,
+            course_id=self.course_id,
+            course_title=self.course_title,
+            course_slug=self.course_slug,
+            portal_name=self.portal_name,
+            use_continuous_lecture_numbers=self.config.use_continuous_lecture_numbers,
+            logger=self.logger,
+        )
 
     def print_course_info(self) -> None:
         course_title = self.parsed_data.get("course_title")
@@ -432,18 +456,22 @@ class Udemy:
             if chapter_index != chapter_count:
                 self.logger.info("==========================================")
 
+    def course_dir(self) -> Path:
+        """The folder the parsed course is saved into."""
+        course_name = (
+            str(self.parsed_data.get("course_id"))
+            if self.config.id_as_course_name
+            else self.parsed_data.get("course_slug") or self.parsed_data.get("course_title")
+        )
+        return self.download_dir / sanitize_filename(course_name)
+
     def process_parsed_content(self) -> None:
         total_chapters = self.parsed_data.get("total_chapters")
         total_lectures = self.parsed_data.get("total_lectures")
         self.logger.info(f"Chapter(s) ({total_chapters})")
         self.logger.info(f"Lecture(s) ({total_lectures})")
 
-        course_name = (
-            str(self.parsed_data.get("course_id"))
-            if self.config.id_as_course_name
-            else self.parsed_data.get("course_slug") or self.parsed_data.get("course_title")
-        )
-        course_dir = self.download_dir / sanitize_filename(course_name)
+        course_dir = self.course_dir()
         course_dir.mkdir(parents=True, exist_ok=True)
 
         self.summary = self._empty_summary()

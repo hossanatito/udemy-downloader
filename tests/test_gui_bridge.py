@@ -1,0 +1,512 @@
+"""The desktop app's bridge (udemy_downloader/gui/bridge.py), driven like the page drives it, against a real
+Udemy() whose network is answered from the saved fixtures."""
+
+import atexit
+import threading
+import time
+from http.cookiejar import CookieJar
+from pathlib import Path
+
+import pytest
+from conftest import default_routes
+
+from udemy_downloader.constants import ME_URL
+from udemy_downloader.events import FileProgress
+from udemy_downloader.gui.bridge import Bridge, EventPump, Tools
+from udemy_downloader.gui.settings import SettingsStore
+from udemy_downloader.Udemy import Udemy
+
+from helpers import COURSE_FOLDER, EXAMPLE_COURSE_URL, FakeResponse, FakeSession
+
+ME = ME_URL.format(portal_name="www")
+
+
+class FakeUi:
+    def __init__(self, folder: Path):
+        self.events: list[dict] = []
+        self.batches = 0
+        self.folder = folder
+        self.opened: list[str] = []
+        self.copied: list[str] = []
+        self.urls: list[str] = []
+
+    def send(self, events):
+        self.batches += 1
+        self.events.extend(events)
+
+    def choose_folder(self, start):
+        return str(self.folder)
+
+    def choose_file(self):
+        return None
+
+    def open_path(self, path):
+        self.opened.append(path)
+
+    def open_url(self, url):
+        self.urls.append(url)
+
+    def copy(self, text):
+        self.copied.append(text)
+
+    def types(self):
+        return [event["type"] for event in self.events]
+
+
+@pytest.fixture
+def online():
+    return {"value": True}
+
+
+@pytest.fixture
+def setup(tmp_path, monkeypatch, app_logger, load_json_fixture, fake_aria2, online):
+    monkeypatch.setenv("YOUDEMALL_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(
+        "udemy_downloader.Udemy.browser_cookie3.firefox", lambda domain_name: CookieJar(), raising=False
+    )
+    routes = default_routes(load_json_fixture)
+    routes[ME] = FakeResponse(json_data={"id": 1, "display_name": "Maren Okafor"})
+    created: list[Udemy] = []
+
+    def make_udemy(config, **options):
+        app = Udemy(config, **options)
+        created.append(app)
+        fake = FakeSession(routes)
+        monkeypatch.setattr(app.session, "_get", fake._get)
+        monkeypatch.setattr(app.session, "_post", fake._post)
+        monkeypatch.setattr(app.session, "visit", lambda portal_name: True)
+        return app
+
+    ui = FakeUi(tmp_path / "Videos")
+    bridge = Bridge(
+        ui,
+        store=SettingsStore(tmp_path / "home" / "settings.json"),
+        make_udemy=make_udemy,
+        online=lambda: online["value"],
+        log_folder=tmp_path / "home" / "logs",
+        watch_interval=0.02,
+    )
+    yield bridge, ui, routes
+    bridge._close()
+    for app in created:
+        atexit.unregister(app._remove_hls_temp_dir)
+
+
+def signed_in(bridge):
+    assert bridge.check_sign_in("firefox") == {"ok": True, "name": "Maren Okafor"}
+    return bridge
+
+
+def loaded(bridge):
+    result = signed_in(bridge).load_course(EXAMPLE_COURSE_URL)
+    assert result["ok"], result
+    return result["course"]
+
+
+def wait_for(ui, event_type, timeout=10):
+    deadline = time.monotonic() + timeout
+    while event_type not in ui.types():
+        assert time.monotonic() < deadline, f"no {event_type} event, got {ui.types()}"
+        time.sleep(0.01)
+    return next(event for event in ui.events if event["type"] == event_type)
+
+
+OPTIONS = {"chapters": [1, 5], "save_captions": False, "save_files": False}
+
+
+# --- start up and sign in ---------------------------------------------------------------------------------------
+
+
+def test_the_page_gets_the_settings_and_browsers_at_start(setup):
+    bridge, _ui, _routes = setup
+
+    state = bridge.get_state()
+
+    assert state["settings"]["quality"] == "best"
+    assert state["browsers"][0]["id"] == "firefox"
+    assert state["version"]
+
+
+def test_signing_in_gives_the_name_and_remembers_the_browser(setup):
+    bridge, _ui, _routes = setup
+
+    signed_in(bridge)
+
+    assert bridge.get_state()["settings"]["browser"] == "firefox"
+
+
+def test_a_visitor_is_told_to_sign_in_in_their_browser(setup):
+    bridge, _ui, routes = setup
+    routes[ME] = FakeResponse(json_data={"_class": "user", "id": 0})
+
+    result = bridge.check_sign_in("firefox")
+
+    assert result["ok"] is False
+    assert (result["error"]["id"], result["error"]["params"]) == ("signed_out", {"browser": "Firefox"})
+    assert bridge.get_state()["settings"]["browser"] is None
+
+
+def test_a_locked_browser_suggests_another_way(setup, monkeypatch):
+    bridge, _ui, _routes = setup
+
+    def locked(domain_name):
+        raise PermissionError("database is locked")
+
+    monkeypatch.setattr("udemy_downloader.Udemy.browser_cookie3.edge", locked)
+
+    result = bridge.check_sign_in("edge")
+
+    assert result["error"]["id"] == "browser_unreadable"
+    assert result["error"]["params"] == {"browser": "Microsoft Edge"}
+    assert "database is locked" in result["error"]["details"]
+
+
+def test_a_cookies_file_that_cant_be_read(setup, tmp_path):
+    bridge, _ui, _routes = setup
+
+    result = bridge.check_sign_in("file", str(tmp_path / "missing.txt"))
+
+    assert result["error"]["id"] == "cookies_file_unreadable"
+
+
+def test_an_unknown_browser_is_refused(setup):
+    bridge, _ui, _routes = setup
+
+    assert bridge.check_sign_in("netscape")["error"]["id"] == "unexpected"
+
+
+def test_without_internet_the_error_says_so(setup, online):
+    """Session.visit() returns False when Udemy can't be reached; offline, that's no internet, not a block."""
+    bridge, _ui, _routes = setup
+    online["value"] = False
+    make = bridge._make_udemy
+
+    def unreachable(config, **options):
+        app = make(config, **options)
+        app.session.visit = lambda portal_name: False
+        return app
+
+    bridge._make_udemy = unreachable
+
+    assert bridge.check_sign_in("firefox")["error"]["id"] == "offline"
+
+
+# --- course -----------------------------------------------------------------------------------------------------
+
+
+def test_a_course_needs_a_sign_in_first(setup):
+    bridge, _ui, _routes = setup
+
+    assert bridge.load_course(EXAMPLE_COURSE_URL)["error"]["id"] == "signed_out"
+
+
+def test_a_loaded_course_lists_its_chapters_and_protected_lectures(setup):
+    bridge, _ui, _routes = setup
+
+    course = loaded(bridge)
+
+    assert course["title"] == "Example Course"
+    assert [chapter["title"] for chapter in course["chapters"]] == ["Getting Started", "Going Deeper"]
+    assert course["lecture_count"] == 8
+    assert course["protected_count"] == 1
+    assert [lecture["title"] for lecture in course["chapters"][1]["lectures"] if lecture["protected"]] == [
+        "001 Encrypted lecture"
+    ]
+    assert [language["code"] for language in course["caption_languages"]] == ["de", "en"]
+    assert course["default_caption_language"] in ("de", "en")
+
+
+def test_a_link_that_isnt_a_course(setup):
+    bridge, _ui, _routes = setup
+    signed_in(bridge)
+
+    result = bridge.load_course("https://www.example.com/watercolour")
+
+    assert result["error"]["id"] == "not_a_course_link"
+
+
+def test_the_free_space_of_a_folder_that_doesnt_exist_yet(setup, tmp_path):
+    bridge, _ui, _routes = setup
+
+    assert bridge.free_space(str(tmp_path / "not" / "yet"))["free"] > 0
+
+
+def test_choosing_a_folder_gives_its_free_space(setup):
+    bridge, ui, _routes = setup
+    ui.folder.mkdir()
+
+    assert bridge.choose_folder()["folder"] == str(ui.folder)
+
+
+# --- download ---------------------------------------------------------------------------------------------------
+
+
+def test_a_download_reports_each_lecture_and_the_summary(setup, tmp_path):
+    bridge, ui, _routes = setup
+    loaded(bridge)
+
+    started = bridge.start_download({**OPTIONS, "folder": str(tmp_path / "Videos")})
+    finished = wait_for(ui, "run_finished")
+
+    assert started["ok"]
+    # quizzes are off, so the plan is the five lectures, and the page gets one start and finish for each
+    assert [lecture["title"] for lecture in started["lectures"]] == [
+        "001 Welcome",
+        "002 Course slides",
+        "003 Reading - the big picture",
+        "001 Encrypted lecture",
+        "002 No captions",
+    ]
+    keys = [lecture["key"] for lecture in started["lectures"]]
+    assert [event["key"] for event in ui.events if event["type"] == "lecture_started"] == keys
+    results = {event["key"]: event for event in ui.events if event["type"] == "lecture_finished"}
+    assert list(results) == keys
+    protected = results[started["lectures"][3]["key"]]
+    assert (protected["result"], protected["reason"]["id"]) == ("skipped_protected", "protected")
+    assert finished["protected"] == 1 and finished["failed"] == [] and not finished["cancelled"]
+    assert finished["folder"] == str(tmp_path / "Videos" / COURSE_FOLDER)
+    assert (tmp_path / "Videos" / COURSE_FOLDER).is_dir()
+    assert not bridge.is_downloading()
+
+
+def test_the_choices_are_remembered_for_next_time(setup, tmp_path):
+    bridge, ui, _routes = setup
+    loaded(bridge)
+
+    bridge.start_download({**OPTIONS, "quality": "720", "parallel": 2, "folder": str(tmp_path / "Videos")})
+    wait_for(ui, "run_finished")
+
+    settings = bridge.get_state()["settings"]
+    assert (settings["quality"], settings["parallel"], settings["save_captions"]) == ("720", 2, False)
+    assert settings["folder"] == str(tmp_path / "Videos")
+
+
+def test_nothing_selected_is_refused(setup):
+    bridge, _ui, _routes = setup
+    loaded(bridge)
+
+    assert bridge.start_download({**OPTIONS, "chapters": []})["error"]["id"] == "nothing_selected"
+
+
+def test_a_folder_that_cant_be_written_to(setup, tmp_path):
+    bridge, _ui, _routes = setup
+    loaded(bridge)
+    a_file = tmp_path / "a file"
+    a_file.write_text("not a folder")
+
+    result = bridge.start_download({**OPTIONS, "folder": str(a_file / "inside")})
+
+    assert result["error"]["id"] == "folder_not_writable"
+
+
+def test_a_failed_lecture_has_its_reason_and_retry_tries_it_again(setup, tmp_path, monkeypatch):
+    bridge, ui, _routes = setup
+    loaded(bridge)
+    attempts = []
+
+    def flaky(self, lecture, path, chapter_dir, **kwargs):
+        attempts.append(lecture["id"])
+        if lecture["id"] == 920005 and attempts.count(920005) == 1:
+            return False
+        path.write_bytes(b"video")
+        return True
+
+    monkeypatch.setattr("udemy_downloader.downloader.MediaDownloader.download_lecture", flaky)
+    bridge.start_download({**OPTIONS, "folder": str(tmp_path / "Videos")})
+    finished = wait_for(ui, "run_finished")
+
+    assert [item["title"] for item in finished["failed"]] == ["002 No captions"]
+    assert finished["failed"][0]["reason"]["id"] == "download_failed"
+
+    ui.events.clear()
+    assert bridge.retry_failed()["ok"]
+    finished = wait_for(ui, "run_finished")
+
+    assert finished["failed"] == []
+    # the two lectures saved the first time are skipped, only the failed one is downloaded again
+    assert (finished["downloaded"], finished["already_present"]) == (1, 2)
+    assert attempts.count(920005) == 2
+
+
+def test_cancel_stops_the_run_and_says_so(setup, tmp_path, monkeypatch):
+    bridge, ui, _routes = setup
+    loaded(bridge)
+    release = threading.Event()
+
+    def slow(self, lecture, path, chapter_dir, **kwargs):
+        release.wait(5)
+        path.write_bytes(b"video")
+        return True
+
+    monkeypatch.setattr("udemy_downloader.downloader.MediaDownloader.download_lecture", slow)
+    bridge.start_download({**OPTIONS, "folder": str(tmp_path / "Videos")})
+    wait_for(ui, "lecture_started")
+
+    bridge.cancel()
+    release.set()
+    finished = wait_for(ui, "run_finished")
+
+    assert finished["cancelled"] is True
+    assert ui.types().count("lecture_started") == 1
+
+
+def test_pause_is_reported_and_holds_the_next_lecture(setup, tmp_path, monkeypatch):
+    bridge, ui, _routes = setup
+    loaded(bridge)
+    release = threading.Event()
+
+    def slow(self, lecture, path, chapter_dir, **kwargs):
+        release.wait(5)
+        path.write_bytes(b"video")
+        return True
+
+    monkeypatch.setattr("udemy_downloader.downloader.MediaDownloader.download_lecture", slow)
+    bridge.start_download({**OPTIONS, "folder": str(tmp_path / "Videos")})
+    wait_for(ui, "lecture_started")
+    bridge.pause()
+    release.set()
+    wait_for(ui, "paused")
+    time.sleep(0.3)
+
+    assert ui.types().count("lecture_started") == 1
+    bridge.resume()
+    wait_for(ui, "run_finished")
+    assert ui.types().count("lecture_started") == 5
+
+
+def test_going_offline_holds_the_run_until_the_connection_is_back(setup, tmp_path, monkeypatch, online):
+    bridge, ui, _routes = setup
+    loaded(bridge)
+    release = threading.Event()
+
+    def slow(self, lecture, path, chapter_dir, **kwargs):
+        release.wait(5)
+        path.write_bytes(b"video")
+        return True
+
+    monkeypatch.setattr("udemy_downloader.downloader.MediaDownloader.download_lecture", slow)
+    bridge.start_download({**OPTIONS, "folder": str(tmp_path / "Videos")})
+    wait_for(ui, "lecture_started")
+    online["value"] = False
+    wait_for(ui, "connection")
+    release.set()
+    time.sleep(0.3)
+
+    assert ui.types().count("lecture_started") == 1
+    online["value"] = True
+    wait_for(ui, "run_finished")
+    assert [event["online"] for event in ui.events if event["type"] == "connection"] == [False, True]
+
+
+def test_progress_carries_the_lectures_key_and_the_bytes_saved(setup, tmp_path, monkeypatch):
+    bridge, ui, _routes = setup
+    loaded(bridge)
+
+    def with_progress(self, lecture, path, chapter_dir, **kwargs):
+        from udemy_downloader.control import current_control
+
+        current_control().emit(FileProgress(label=path.name, percent=100.0, downloaded_bytes=1000, total_bytes=1000))
+        path.write_bytes(b"video")
+        return True
+
+    monkeypatch.setattr("udemy_downloader.downloader.MediaDownloader.download_lecture", with_progress)
+    started = bridge.start_download({**OPTIONS, "folder": str(tmp_path / "Videos")})
+    finished = wait_for(ui, "run_finished")
+
+    progress = [event for event in ui.events if event["type"] == "progress"]
+    assert progress[0]["key"] == started["lectures"][0]["key"]
+    assert finished["run_bytes"] == 1000 * len(progress)
+
+
+def test_only_one_download_at_a_time(setup, tmp_path, monkeypatch):
+    bridge, ui, _routes = setup
+    loaded(bridge)
+    release = threading.Event()
+
+    def slow(self, lecture, path, chapter_dir, **kwargs):
+        release.wait(5)
+        return True
+
+    monkeypatch.setattr("udemy_downloader.downloader.MediaDownloader.download_lecture", slow)
+    bridge.start_download({**OPTIONS, "folder": str(tmp_path / "Videos")})
+
+    assert bridge.start_download({**OPTIONS, "folder": str(tmp_path / "Videos")})["ok"] is False
+    assert bridge.load_course(EXAMPLE_COURSE_URL)["ok"] is False
+    bridge.cancel()
+    release.set()
+    wait_for(ui, "run_finished")
+
+
+# --- about and details ------------------------------------------------------------------------------------------
+
+
+def test_about_lists_the_bundled_tools_and_their_licences(setup, tmp_path):
+    bridge, ui, _routes = setup
+    tools = tmp_path / "tools"
+    (tools / "licences").mkdir(parents=True)
+    (tools / "licences" / "FFmpeg-LICENSE.txt").write_text("GPL")
+    (tools / "tools.json").write_text(
+        '[{"name": "FFmpeg", "version": "8.1.2", "licence": "GPL v3", "homepage": "", "source": "https://x"}]'
+    )
+    bridge._tools = Tools.in_folder(tools)
+
+    about = bridge.about()
+
+    assert about["tools"][0]["licence_files"] == ["FFmpeg-LICENSE.txt"]
+    bridge.open_licence("FFmpeg-LICENSE.txt")
+    bridge.open_licence("../tools.json")  # never outside the licences folder
+    assert ui.opened == [str(tools / "licences" / "FFmpeg-LICENSE.txt")]
+
+
+def test_only_web_links_are_opened(setup):
+    bridge, ui, _routes = setup
+
+    bridge.open_url("https://ffmpeg.org")
+    bridge.open_url("file:///C:/Windows/system32/calc.exe")
+
+    assert ui.urls == ["https://ffmpeg.org"]
+
+
+def test_copy_details_copies_the_log_files_path(setup):
+    bridge, ui, _routes = setup
+
+    text = bridge.copy_details()["text"]
+
+    assert ui.copied == [text]
+    assert str(bridge._log.path) in text and bridge._log.path.is_file()
+
+
+# --- event pump -------------------------------------------------------------------------------------------------
+
+
+def test_events_reach_the_page_in_batches_with_only_the_latest_progress():
+    batches = []
+    pump = EventPump(batches.append, interval=0.2)
+
+    pump.put({"type": "lecture_started", "key": "1:1"})
+    for percent in range(100):
+        pump.put({"type": "progress", "key": "1:1", "label": "a.mp4", "percent": percent})
+    pump.put({"type": "progress", "key": "1:1", "label": "a.vtt", "percent": 50})
+    pump.flush()
+
+    events = [event for batch in batches for event in batch]
+    assert len(batches) <= 2
+    assert [event["percent"] for event in events if event["type"] == "progress"] == [99, 50]
+    assert events[0]["type"] == "lecture_started"
+
+
+def test_a_page_that_fails_to_take_events_doesnt_stop_the_pump():
+    sent = []
+
+    def flaky(batch):
+        sent.append(batch)
+        if len(sent) == 1:
+            raise RuntimeError("window closed")
+
+    pump = EventPump(flaky, interval=0.01)
+    pump.put({"type": "a"})
+    pump.flush()
+    pump.put({"type": "b"})
+    pump.flush()
+
+    assert [batch[0]["type"] for batch in sent] == ["a", "b"]

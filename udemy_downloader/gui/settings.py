@@ -1,0 +1,196 @@
+"""
+Where the desktop app keeps its files, and the choices it remembers between launches.
+
+Everything lives in the user's own folders, never next to the app (which may be in Program Files):
+
+- settings: %APPDATA%\\YouDemall Offline\\settings.json
+- logs, the course cache and temporary files: %LOCALAPPDATA%\\YouDemall Offline
+
+Elsewhere (for development) the XDG folders are used. YOUDEMALL_HOME puts both in one folder, for tests.
+"""
+
+import json
+import logging
+import os
+import sys
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+
+from udemy_downloader.constants import LOGGER_NAME
+from udemy_downloader.gui import APP_NAME
+
+logger = logging.getLogger(f"{LOGGER_NAME}.gui")
+
+QUALITIES = ("best", "1080", "720", "480")
+THEMES = ("system", "light", "dark")
+MAX_PARALLEL = 10
+
+
+def config_dir() -> Path:
+    """Folder for settings.json (roams with the Windows profile)."""
+    if home := os.environ.get("YOUDEMALL_HOME"):
+        return Path(home)
+    if os.name == "nt":
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / APP_NAME
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "youdemall-offline"
+
+
+def data_dir() -> Path:
+    """Folder for logs, the course cache and temporary files (stays on this PC)."""
+    if home := os.environ.get("YOUDEMALL_HOME"):
+        return Path(home)
+    if os.name == "nt":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / APP_NAME
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "youdemall-offline"
+
+
+def _known_folder(guid: str) -> Path | None:
+    """A Windows known folder (Videos, Downloads) wherever the user moved it, or None."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    from uuid import UUID
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("data", ctypes.c_ubyte * 16)]
+
+    folder_id = GUID()
+    folder_id.data[:] = UUID(guid).bytes_le
+    path = ctypes.c_wchar_p()
+    shell32 = ctypes.windll.shell32
+    if shell32.SHGetKnownFolderPath(ctypes.byref(folder_id), 0, None, ctypes.byref(path)) != 0:
+        return None
+    try:
+        return Path(path.value)
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree(ctypes.cast(path, wintypes.LPVOID))
+
+
+VIDEOS = "18989B1D-99B5-455B-841C-AB7C74E4DDFC"
+DOWNLOADS = "374DE290-123F-4565-9164-39C4925E467B"
+
+
+def default_folder() -> Path:
+    """The user's Videos folder, else Downloads, else their home folder."""
+    for candidate in (
+        _known_folder(VIDEOS),
+        Path.home() / "Videos",
+        _known_folder(DOWNLOADS),
+        Path.home() / "Downloads",
+    ):
+        if candidate is not None and candidate.is_dir():
+            return candidate
+    return Path.home()
+
+
+def system_language() -> str:
+    """The two-letter code of Windows' display language (en, de, pt...), for the caption language."""
+    if os.name == "nt":
+        import ctypes
+        import locale
+
+        code = locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage())
+        if code:
+            return code.split("_")[0]
+    for name in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        value = os.environ.get(name)
+        if value and value not in ("C", "POSIX") and not value.startswith("C."):
+            return value.split("_")[0].split(".")[0]
+    return "en"
+
+
+@dataclass
+class Settings:
+    # sign in: a browser id from browsers.py, or "file" with cookies_file
+    browser: str | None = None
+    cookies_file: str | None = None
+    # what to save, and how
+    folder: str | None = None  # None: default_folder()
+    quality: str = "best"
+    caption_language: str | None = None  # None: the system language if the course has it
+    save_videos: bool = True
+    save_captions: bool = True
+    save_files: bool = True
+    save_quizzes: bool = False
+    h265: bool = False
+    parallel: int = 4
+    numbering: bool = False
+    theme: str = "system"
+
+    def to_json(self) -> dict:
+        data = asdict(self)
+        data["folder"] = self.folder or str(default_folder())
+        return data
+
+    def update(self, changes: dict) -> list[str]:
+        """Apply the valid changes, return the names of the ones that weren't."""
+        rejected = []
+        for name, value in changes.items():
+            if not _valid(name, value):
+                rejected.append(name)
+                continue
+            setattr(self, name, value)
+        return rejected
+
+
+_FIELDS = {field.name: field for field in fields(Settings)}
+
+
+def _valid(name: str, value) -> bool:
+    if name not in _FIELDS:
+        return False
+    if name == "quality":
+        return value in QUALITIES
+    if name == "theme":
+        return value in THEMES
+    if name == "parallel":
+        return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_PARALLEL
+    if name in ("browser", "cookies_file", "folder", "caption_language"):
+        return value is None or (isinstance(value, str) and value != "")
+    return isinstance(value, bool)
+
+
+class SettingsStore:
+    """settings.json, read once and written whenever something changes."""
+
+    def __init__(self, path: Path | None = None):
+        self.path = path or config_dir() / "settings.json"
+        self.settings = self._load()
+
+    def _load(self) -> Settings:
+        settings = Settings()
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return settings
+        except (OSError, ValueError):
+            logger.warning("Couldn't read %s, starting with the default settings", self.path, exc_info=True)
+            return settings
+        if isinstance(data, dict):
+            rejected = settings.update(data)
+            if rejected:
+                logger.info("Ignored these settings: %s", ", ".join(sorted(rejected)))
+        return settings
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(asdict(self.settings), indent=2), encoding="utf-8")
+        temporary.replace(self.path)
+
+    def update(self, changes: dict) -> list[str]:
+        rejected = self.settings.update(changes)
+        self.save()
+        return rejected
+
+    def reset(self) -> None:
+        """Back to the defaults, but stay signed in."""
+        self.settings = Settings(browser=self.settings.browser, cookies_file=self.settings.cookies_file)
+        self.save()
+
+
+def frozen_resource(*parts: str) -> Path:
+    """A file shipped with the app: inside the PyInstaller bundle, or in the repository when run from source."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+    return base.joinpath(*parts)
