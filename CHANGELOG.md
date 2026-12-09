@@ -15,6 +15,9 @@ All notable changes to this project are documented here. The format is based on
     or paused from another thread (`udemy_downloader/control.py`), can skip DRM protected lectures as "skipped
     (protected)" instead of failing them, can check a sign in and return the account's name, and can use copies of
     ffmpeg, aria2c and yt-dlp that aren't on `PATH`.
+-   The desktop app's design (`docs/gui/`): the copy document, the error catalogue, design tokens for light and dark
+    mode with a WCAG AA contrast check, wireframes of each step and the app icon. `tests/test_gui_copy.py` and
+    `tests/test_gui_design.py` keep the copy rules and the contrast check from drifting.
 
 ### Changed
 

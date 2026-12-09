@@ -18,8 +18,8 @@ When every box in a track is ticked, set its status in the table below to ✅ Do
 | ----- | ----- | ---- | ----- | ------ |
 | 0 | — | Decisions to sign off | this document | ✅ Done |
 | 1 | A | Make the core embeddable | `udemy_downloader/*.py` | ✅ Done |
-| 1 | B | Design: wireframes, copy and error catalogue | `docs/gui/` | ⬜ Not started |
-| 1 | C | Packaging spike | `packaging/`, `.github/workflows/` | ⬜ Not started |
+| 1 | B | Design: wireframes, copy and error catalogue | `docs/gui/` | ✅ Done |
+| 1 | C | Packaging spike | `packaging/`, `.github/workflows/` | 🟨 In progress |
 | 2 | A | Python bridge | `udemy_downloader/gui/bridge.py` | ⬜ Not started |
 | 2 | B | Screens against a mocked bridge | `gui/` (frontend) | ⬜ Not started |
 | 2 | C | Settings and sign-in | `udemy_downloader/gui/settings.py` | ⬜ Not started |
@@ -85,9 +85,9 @@ toward a plain native-feeling layout built with Tailwind v4 utilities, one accen
 
 - **Theme:** follows the system's light or dark mode, with a manual switch in Settings. One theme for the whole
   window. No pure black or pure white: zinc-950 and zinc-50 as the base.
-- **Colour:** neutral zinc greys and **one** accent, emerald (emerald-600 in light mode, emerald-400 in dark
-  mode), used only for the primary button, progress fill, focus ring and success states. Red is reserved for
-  errors and amber for warnings. No purple or blue glow, no gradients.
+- **Colour:** neutral zinc greys and **one** accent, emerald (emerald-700 in light mode, emerald-400 in dark
+  mode; emerald-600 failed the contrast check under light button text, 3.5:1), used only for the primary
+  button, progress fill, focus ring and success states. Red is reserved for errors and amber for warnings. No purple or blue glow, no gradients.
 - **Shape:** one radius rule, used everywhere: buttons and inputs 8px, panels and dialogs 12px, progress bars
   fully round.
 - **Type:** Geist Sans for text and Geist Mono only for file sizes and speeds, self-hosted inside the app (no
@@ -123,7 +123,7 @@ The app is one window with four steps shown as a simple step indicator at the to
   cookie encryption.)
 - A **Check** button that makes one test request and shows either "Signed in as …" or a clear fix ("Open
   Firefox, sign in to Udemy, then press Check again").
-- An option to use an exported `cookies.txt` file sits behind "Other ways to sign in".
+- An option to use an exported `cookies.txt` file sits behind "Other options" on the Sign in step.
 - The last choice is remembered, so later launches start on the Course step if the check still passes.
 
 ### 2. Course
@@ -197,7 +197,7 @@ Signed off on 2026-12-08.
 - [x] Scope agreed: DRM-protected lectures stay in the command-line tool only; the app skips them and shows
       them as "Protected, can't be saved".
 - [x] Windows-only (Windows 10 and 11, 64-bit) for now.
-- [x] App name: **YouDemall Offline**. Icon still to be designed (in Track 1B), with no Udemy logo or colours.
+- [x] App name: **YouDemall Offline**. Icon designed in Track 1B (`docs/gui/icon/`), with no Udemy logo or colours.
 - [x] Technology: pywebview showing a React, Vite and Tailwind v4 page, packaged with PyInstaller.
 - [x] Code signing: ship **unsigned** builds at first. The README and help page show, with screenshots, how to
       get past the Windows SmartScreen warning ("More info", then "Run anyway"). Revisit buying a certificate
@@ -274,11 +274,22 @@ The command-line code assumes a terminal. These changes let a GUI drive it, and 
 
 ### Track 1B: Design
 
-- [ ] Low-fidelity wireframes of the four steps, in both light and dark mode.
-- [ ] A copy document with every visible string, written to the copy rules above.
-- [ ] The error catalogue: each error's message and next action.
-- [ ] A small token sheet: colours (zinc plus emerald), radius rule, type sizes, spacing, focus ring.
-- [ ] Contrast check of every colour pair against WCAG AA (4.5:1 for text, 3:1 for large text and UI parts).
+Done. Everything is in [`docs/gui/`](gui/README.md).
+
+- [x] Low-fidelity wireframes of the four steps, in both light and dark mode. _`docs/gui/wireframes/`: 8 frames
+      (the four steps plus sign-in error, empty, loading, offline and the Stop dialog), built from the copy and
+      error documents so the text can't drift, with PNGs of each in both themes._
+- [x] A copy document with every visible string, written to the copy rules above. _`docs/gui/copy.md`;
+      `tests/test_gui_copy.py` checks the rules, and caught "Other ways to sign in" (now "Other options")._
+- [x] The error catalogue: each error's message and next action. _`docs/gui/errors.md`, with the exception or
+      event each one comes from, the per-lecture reasons, and the errors the app never shows._
+- [x] A small token sheet: colours (zinc plus emerald), radius rule, type sizes, spacing, focus ring.
+      _`docs/gui/tokens.css` (used by the wireframes and, later, the frontend) and `tokens.md`._
+- [x] Contrast check of every colour pair against WCAG AA (4.5:1 for text, 3:1 for large text and UI parts).
+      _`docs/gui/contrast.py` reads `tokens.css`; all 22 pairs pass in both themes (`contrast.md`), and
+      `tests/test_gui_design.py` runs it. It moved the light accent from emerald-600 to emerald-700._
+- [x] The app icon. _`docs/gui/icon/`: the Phosphor download glyph on an emerald tile, with `icon.ico` for the
+      Windows build._
 
 ### Track 1C: Packaging spike
 
