@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format is based on
 -   The desktop app's design (`docs/gui/`): the copy document, the error catalogue, design tokens for light and dark
     mode with a WCAG AA contrast check, wireframes of each step and the app icon. `tests/test_gui_copy.py` and
     `tests/test_gui_design.py` keep the copy rules and the contrast check from drifting.
+-   A Windows packaging spike for the desktop app (`packaging/`): pinned, hash-checked Windows builds of FFmpeg
+    (GPL, with libx265), aria2c and yt-dlp, and a PyInstaller build with a self-test. A new Windows workflow runs
+    the test suite on Windows with those tools, and builds and checks the package on Windows Server 2022 and 2025.
 
 ### Changed
 
