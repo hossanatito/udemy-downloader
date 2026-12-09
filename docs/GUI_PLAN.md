@@ -343,6 +343,10 @@ WebView2 sets up its data folder. **Consequence for Phase 2:** show a native "St
 once, so a slow first start never looks like nothing happened. ffmpeg is half the package; a build without unused
 codecs could halve it later, but that's an optimisation, not a blocker.
 
+Later runs showed the check itself was flaky: a standard user's first window took over 60 seconds once on Server
+2022, and `Start-Process -Wait` hung for hours when a WebView2 helper process outlived the app. The check now waits
+for the app alone with a time limit, the window gets 150 seconds, and the job stops after 30 minutes.
+
 #### Still to check by hand
 
 These need real PCs, which GitHub's runners don't have. Download the `youdemall-spike-*` artifact from the

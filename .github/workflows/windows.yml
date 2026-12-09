@@ -50,6 +50,8 @@ jobs:
       matrix:
         os: [windows-2022, windows-2025]
     runs-on: ${{ matrix.os }}
+    # the check normally takes about four minutes; never hold a runner for hours if the app hangs
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
 

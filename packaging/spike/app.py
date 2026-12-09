@@ -32,7 +32,8 @@ if not FROZEN:
     sys.path.insert(0, str(HERE.parents[1]))
 TOOLS = HERE / "tools" if FROZEN else Path(os.environ.get("YOUDEMALL_TOOLS", HERE / "tools"))
 UI = HERE / "ui" / "index.html"
-WINDOW_TIMEOUT = 60
+# a new Windows user's first WebView2 start has taken over a minute on GitHub's runners
+WINDOW_TIMEOUT = 150
 
 
 def tool_path(name: str) -> str:

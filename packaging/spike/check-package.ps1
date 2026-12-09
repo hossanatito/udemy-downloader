@@ -7,12 +7,26 @@ $Out = (Resolve-Path $Out).Path
 $failed = @()
 $lines = @("## YouDemall Offline packaging spike on $((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)", "")
 
+# Start-Process -Wait would also wait for every process the app started, and a WebView2 helper can outlive the
+# app, which left this step running for hours. Wait for the app alone, and stop its whole tree if it hangs.
+$AppTimeout = 240
+
+function Wait-App($process, $clock) {
+    $null = $process.Handle  # without this PowerShell loses the exit code of a process started with -PassThru
+    if (-not $process.WaitForExit($AppTimeout * 1000)) {
+        taskkill /PID $process.Id /T /F | Out-Null
+        $clock.Stop()
+        return @{ ExitCode = "timed out after $AppTimeout s"; Seconds = [math]::Round($clock.Elapsed.TotalSeconds, 2) }
+    }
+    $clock.Stop()
+    return @{ ExitCode = $process.ExitCode; Seconds = [math]::Round($clock.Elapsed.TotalSeconds, 2) }
+}
+
 function Run-App([string] $exe, [string[]] $arguments) {
     $quoted = $arguments | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $process = Start-Process -FilePath $exe -ArgumentList $quoted -PassThru -Wait
-    $clock.Stop()
-    return @{ ExitCode = $process.ExitCode; Seconds = [math]::Round($clock.Elapsed.TotalSeconds, 2) }
+    $process = Start-Process -FilePath $exe -ArgumentList $quoted -PassThru
+    return Wait-App $process $clock
 }
 
 function Add-Results([string] $title, [string] $file, $run) {
@@ -89,9 +103,8 @@ try {
         if ($mode -eq "no-window") { $arguments += "--no-window" }
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $process = Start-Process -FilePath $userExe -ArgumentList $arguments -Credential $credential `
-            -WorkingDirectory $public -LoadUserProfile -PassThru -Wait
-        $clock.Stop()
-        $run = @{ ExitCode = $process.ExitCode; Seconds = [math]::Round($clock.Elapsed.TotalSeconds, 2) }
+            -WorkingDirectory $public -LoadUserProfile -PassThru
+        $run = Wait-App $process $clock
         if (Test-Path $file) { Copy-Item $file $Out }
         Add-Results "Standard user, $mode" $file $run
     }
