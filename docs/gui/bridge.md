@@ -57,9 +57,10 @@ page as `window.pywebview.api`. This page is the contract between the two. The T
   `default_caption_language`, and `chapters`: `[{index, title, lectures: [{key, title, kind, protected}]}]`.
   A chapter's `index` is the parser's `chapter_index`, which also counts the lectures before it: it is an id,
   not the chapter's number. The page numbers chapters by their position.
-- **options** for `start_download`: `chapters` (a list of chapter `index` values), `folder`, `quality`,
-  `caption_language`, `save_videos`, `save_captions`, `save_files`, `save_quizzes`, `h265`, `parallel`,
-  `numbering`. An empty `chapters` fails with the id `nothing_selected` (shown as `course.nothing_selected`).
+- **options** for `start_download`: `chapters` (a list of chapter `index` values), optional `lectures` (a list of
+  lecture keys to include), `folder`, `quality`, `caption_language`, `save_videos`, `save_captions`, `save_files`,
+  `save_quizzes`, `h265`, `parallel`, `numbering`. An empty `chapters` or `lectures` fails with the id
+  `nothing_selected` (shown as `course.nothing_selected`).
 - **lecture key**: `"{chapter index}:{lecture index}"`. The plan, the course and every event use the same key.
 
 ## Events
@@ -68,6 +69,7 @@ page as `window.pywebview.api`. This page is the contract between the two. The T
 | ------ | ------ | ---- |
 | `lecture_started` | `key`, `title` | A lecture begins. |
 | `progress` | `key`, `label` (the file), `percent`, `downloaded_bytes`, `total_bytes`, `speed` (bytes a second), `eta` (seconds), `run_bytes` | While a file downloads. Any of the numbers but `run_bytes` can be `null`. |
+| `activity` | `key`, `step` (`video`, `captions`, `files`, `encoding`, `warning`), `message`, `level` (`info`, `warning`, `error`) | When a lecture moves to captions/files/encoding or a background retry/warning occurs. |
 | `lecture_finished` | `key`, `result`, `reason` | `result` is `downloaded`, `already_present`, `skipped`, `skipped_protected`, `failed` or `cancelled`. `reason` is `{id, params}` from the second table of [`errors.md`](errors.md), or `null`. |
 | `run_finished` | `downloaded`, `already_present`, `protected`, `failed` (`[{key, title, reason}]`), `cancelled`, `folder`, `run_bytes` | The run ended, whole or cancelled. The page moves to the Done step. |
 | `run_error` | `error` | The run stopped on an error (same shape as a failure's `error`). |

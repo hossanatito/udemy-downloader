@@ -88,6 +88,24 @@ describe("the download list", () => {
   it("ignores lecture events when there is no download", () => {
     expect(send(initialState, { type: "lecture_started", key: "1:1", title: "x" })).toEqual(initialState);
   });
+
+  it("tracks lecture sub-steps and background warning notices", () => {
+    let state = send(started(), { type: "lecture_started", key: "1:1", title: "001 A" });
+    expect(state.download!.lectures[0].phase).toBe("video");
+    state = send(
+      state,
+      { type: "activity", key: "1:1", step: "captions", message: "", level: "info" },
+      { type: "activity", key: "1:1", step: "warning", message: "Caption timed out, retrying...", level: "warning" },
+    );
+    expect(state.download!.lectures[0].phase).toBe("captions");
+    expect(state.download!.notices).toHaveLength(1);
+    expect(state.download!.notices[0]).toMatchObject({
+      key: "1:1",
+      title: "001 A",
+      message: "Caption timed out, retrying...",
+      level: "warning",
+    });
+  });
 });
 
 describe("time left", () => {
@@ -152,8 +170,14 @@ describe("choices", () => {
       save_files: false,
       save_quizzes: false,
       h265: true,
+      h265_encoder: "auto" as const,
+      h265_crf: 28,
+      h265_preset: "medium" as const,
       parallel: 6,
+      parallel_lectures: 2,
       numbering: true,
+      keep_vtt: false,
+      id_as_course_name: false,
       theme: "system" as const,
     };
     const options = optionsFor(course, settings);

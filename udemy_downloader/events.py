@@ -42,6 +42,17 @@ class FileProgress:
     speed: float | None = None
     # seconds left
     eta: int | None = None
+    lecture_key: str | None = None
+
+
+@dataclass(frozen=True)
+class Activity:
+    """What the active lecture is doing right now, or a background warning/retry the user should see."""
+
+    step: Literal["video", "captions", "files", "encoding", "warning"]
+    message: str = ""
+    level: Literal["info", "warning", "error"] = "info"
+    lecture_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -50,6 +61,7 @@ class LectureFinished:
     result: LectureResult
     # one line per part that failed, e.g. "001 Welcome (caption: en)"
     problems: list[str] = field(default_factory=list)
+    lecture_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -61,7 +73,7 @@ class RunFinished:
     cancelled: bool = False
 
 
-Event = LectureStarted | FileProgress | LectureFinished | RunFinished
+Event = LectureStarted | FileProgress | Activity | LectureFinished | RunFinished
 OnEvent = Callable[[Event], None]
 
 

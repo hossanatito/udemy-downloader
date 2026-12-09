@@ -99,6 +99,15 @@ export function Download() {
       label={t("download.title")}
       top={
         <div className="flex flex-col gap-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => dispatch({ type: "step", step: "course" })}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-control px-1 py-0.5 text-caption font-medium text-muted transition-colors hover:text-text"
+            >
+              ← {t("dash.back_courses")}
+            </button>
+          </div>
           <div className="flex items-center gap-4">
             {showImage && (
               <div className="hidden aspect-video w-24 shrink-0 overflow-hidden rounded-control border border-divider bg-surface sm:block">
@@ -114,7 +123,9 @@ export function Download() {
               <Title aside={left && <span className="text-caption text-muted tabular-nums">{left}</span>}>
                 {title}
               </Title>
-              {course?.title && <p className="mt-0.5 truncate text-caption text-muted">{course.title}</p>}
+              {(download.courseTitle ?? course?.title) && (
+                <p className="mt-0.5 truncate text-caption text-muted">{download.courseTitle ?? course?.title}</p>
+              )}
             </div>
           </div>
           <ProgressBar value={overall} label={t("download.overall", { done, total })} />
@@ -160,6 +171,32 @@ export function Download() {
                 );
             }}
           />
+        )}
+
+        {download.notices.length > 0 && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-col gap-2 rounded-panel border border-warning/30 bg-surface p-4"
+          >
+            <div className="flex items-center justify-between gap-4">
+              <span className="flex items-center gap-2 text-caption font-semibold text-warning">
+                <WarningCircleIcon size={18} weight="fill" aria-hidden />
+                {t("download.notices_title")}
+              </span>
+              <Button variant="link" onClick={() => void bridge.open_log_folder()}>
+                {t("download.notices_logs")}
+              </Button>
+            </div>
+            <ul className="flex flex-col gap-1 text-caption text-muted">
+              {download.notices.slice(-4).map((notice) => (
+                <li key={notice.id} className={notice.level === "error" ? "text-danger" : ""}>
+                  {notice.title ? `${notice.title}: ` : ""}
+                  {notice.message}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
         <div className="flex flex-col gap-6">
@@ -222,7 +259,15 @@ function Status({ lecture }: { lecture: LectureRow }) {
           {t("download.status_waiting")}
         </span>
       );
-    case "downloading":
+    case "downloading": {
+      const phaseLabel =
+        lecture.phase === "captions"
+          ? t("download.status_captions")
+          : lecture.phase === "files"
+            ? t("download.status_files")
+            : lecture.phase === "encoding"
+              ? t("download.status_encoding")
+              : t("download.status_downloading");
       return (
         <span className={`${line} font-medium text-accent-text`}>
           {lecture.speed != null && (
@@ -230,9 +275,10 @@ function Status({ lecture }: { lecture: LectureRow }) {
               {t("download.speed", { speed: formatSize(lecture.speed) })}
             </span>
           )}
-          {t("download.status_downloading")}
+          {phaseLabel}
         </span>
       );
+    }
     case "done":
       return (
         <span className={`${line} text-accent-text`}>

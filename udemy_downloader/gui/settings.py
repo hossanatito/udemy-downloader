@@ -23,7 +23,12 @@ logger = logging.getLogger(f"{LOGGER_NAME}.gui")
 
 QUALITIES = ("best", "1080", "720", "480")
 THEMES = ("system", "light", "dark")
+H265_ENCODERS = ("auto", "libx265", "nvenc", "qsv", "amf")
+H265_PRESETS = ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow")
+MIN_H265_CRF = 18
+MAX_H265_CRF = 35
 MAX_PARALLEL = 10
+MAX_PARALLEL_LECTURES = 4
 
 
 def config_dir() -> Path:
@@ -114,8 +119,14 @@ class Settings:
     save_files: bool = True
     save_quizzes: bool = False
     h265: bool = False
+    h265_encoder: str = "auto"
+    h265_crf: int = 28
+    h265_preset: str = "medium"
     parallel: int = 4
+    parallel_lectures: int = 2
     numbering: bool = False
+    keep_vtt: bool = False
+    id_as_course_name: bool = False
     theme: str = "system"
 
     def to_json(self) -> dict:
@@ -144,8 +155,16 @@ def _valid(name: str, value) -> bool:
         return value in QUALITIES
     if name == "theme":
         return value in THEMES
+    if name == "h265_encoder":
+        return value in H265_ENCODERS
+    if name == "h265_preset":
+        return value in H265_PRESETS
+    if name == "h265_crf":
+        return isinstance(value, int) and not isinstance(value, bool) and MIN_H265_CRF <= value <= MAX_H265_CRF
     if name == "parallel":
         return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_PARALLEL
+    if name == "parallel_lectures":
+        return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_PARALLEL_LECTURES
     if name in ("browser", "cookies_file", "folder", "caption_language"):
         return value is None or (isinstance(value, str) and value != "")
     return isinstance(value, bool)

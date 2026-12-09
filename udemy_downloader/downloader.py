@@ -19,8 +19,9 @@ from udemy_downloader.constants import (
     NVENC_PRESETS,
     QSV_PRESETS,
 )
-from udemy_downloader.control import NO_WINDOW
+from udemy_downloader.control import NO_WINDOW, current_control
 from udemy_downloader.errors import Cancelled
+from udemy_downloader.events import Activity
 from udemy_downloader.progress import YTDLP_PROGRESS_ARGS
 from udemy_downloader.utils import download_aria, extract_pssh, fix_empty_saiz, is_downloaded, run_logged
 from udemy_downloader.vtt_to_srt import convert
@@ -165,6 +166,7 @@ class MediaDownloader:
         ]
         self.logger.info("      > Encoding to H.265, this might take a minute...")
         self.logger.debug(" ".join(command))
+        current_control().emit(Activity(step="encoding"))
         try:
             ret_code = run_logged(command, "FFMPEG")
         except Cancelled:
@@ -242,8 +244,6 @@ class MediaDownloader:
                 f"{self.config.concurrent_downloads}",
                 "--downloader",
                 "aria2c",
-                "--downloader-args",
-                'aria2c:"--disable-ipv6"',
                 "--fixup",
                 "never",
                 "-k",
@@ -475,8 +475,20 @@ class MediaDownloader:
         except Exception as e:
             if tries >= 3:
                 self.logger.error(f"    > Error downloading caption: {e}. Exceeded retries, skipping.")
+                current_control().emit(
+                    Activity(
+                        step="warning", message="Couldn't download captions; continuing with the rest.", level="error"
+                    )
+                )
                 return False
             self.logger.error(f"    > Error downloading caption: {e}. Will retry {3 - tries} more times.")
+            current_control().emit(
+                Activity(
+                    step="warning",
+                    message=f"Caption download timed out, retrying ({tries + 1}/3)...",
+                    level="warning",
+                )
+            )
             return self.download_caption(caption, video_file_name, lecture_dir, tries + 1)
 
         if is_vtt:

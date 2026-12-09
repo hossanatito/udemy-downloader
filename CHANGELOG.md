@@ -5,6 +5,38 @@ All notable changes to this project are documented here. The format is based on
 
 ## Unreleased
 
+## 1.5.0 - 2026-12-09
+
+### Added
+
+-   **Tabbed workspace layout**: left navigation sidebar (`Courses`, `Library`, `Settings`, `Activity log`, and
+    `About`) with a framed elevated canvas, subtle dark-mode ambient glow, and a live background-download pill so
+    you can freely browse the app while downloads run.
+-   **Persistent Courses Dashboard & multi-course queue**: looked-up courses are saved immediately as `Ready` in
+    `courses.json` with a 4-stat summary strip (`Courses`, `Downloading`, `Finished`, `Lectures saved`), search,
+    status filters, sort controls, 1-click **Download**, **Chapters** customization, **Download all**, and
+    automatic queueing when adding courses while another is downloading.
+-   **Individual lecture selection & collapsible chapter accordion**: expand any chapter in the course preview to
+    inspect individual lectures, see `Protected` badges, and check/uncheck specific lectures.
+-   **Parallel lecture downloads**: download 1 to 4 lectures simultaneously (default 2, configurable in Settings and
+    More options) with per-lecture progress tracking and thread-safe pause/cancel across all active workers.
+-   **Offline Library & built-in video player**: scans saved courses, shows a **Continue watching** hero card and
+    course grid with watch progress (`watch_progress.json`), and plays videos offline via a token-gated localhost
+    HTTP `Range` media server with on-the-fly `.srt` → WebVTT captions, speed pills (`0.75x`–`2x`), chapter
+    playlist sidebar, and keyboard shortcuts.
+-   **Expanded 2-column Settings**: manage Sign in (browser or `cookies.txt` + Test sign in), Saving options
+    (including `Keep original VTT`, continuous numbering, and `Use course ID` folders), Video & speed (quality,
+    parallel lectures, concurrent fragments, H.265 encoder/CRF/preset), and Appearance.
+-   **Live Activity log tab**: real-time log viewer with `All` / `Warnings` / `Errors` filters, search, 1-click
+    **Copy logs**, **Clear**, and **Open log folder**, plus inline background retry/warning notices during
+    downloads.
+
+### Fixed
+
+-   Fixed downloads stalling at 100% after HLS video completion by removing `--disable-ipv6` and adding
+    `--connect-timeout=20`, `--timeout=30`, and `--max-tries=2` to `aria2c` caption and asset downloads.
+-   Added graceful thumbnail fallback icons on Dashboard and Library cards when a cover image is unavailable.
+
 ## 1.4.3 - 2026-12-09
 
 ### Fixed

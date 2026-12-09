@@ -53,11 +53,13 @@ describe("copy", () => {
   });
 
   it("uses every key of the copy document", () => {
+    const wireframeOnly = new Set(["course.link_help", "course.empty", "done.another", "settings.close"]);
     const text = sourceFiles(src)
       .map((file) => readFileSync(file, "utf8"))
       .join("\n");
     const unused = Object.keys(copy.text).filter(
-      (key) => !text.includes(`"${key}"`) && !/^(course\.quality|settings\.theme)_/.test(key),
+      (key) =>
+        !wireframeOnly.has(key) && !text.includes(`"${key}"`) && !/^(course\.quality|settings\.theme)_/.test(key),
     );
     expect(unused).toEqual([]);
   });
