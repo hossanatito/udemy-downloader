@@ -64,12 +64,33 @@ export function App() {
       setBridge(connected);
       dispatch({ type: "loaded", app });
       const step = new URLSearchParams(location.search).get("step");
-      if (step) await jumpTo(step, connected, dispatch);
+      if (step) {
+        await jumpTo(step, connected, dispatch);
+      } else if (app.settings.browser) {
+        // Returning users start on the Course step if their remembered sign-in still passes.
+        const signedIn = await connected.check_sign_in(app.settings.browser, app.settings.cookies_file);
+        if (current && signedIn.ok) {
+          dispatch({ type: "signed_in", name: signedIn.name });
+          dispatch({ type: "step", step: "course" });
+        }
+      }
     });
     return () => {
       current = false;
     };
   }, []);
+
+  // Escape closes About -> Settings -> active step when no modal dialog is open.
+  useEffect(() => {
+    if (state.view === "steps") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      dispatch({ type: "view", view: state.view === "about" ? "settings" : "steps" });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [state.view]);
 
   const context = useMemo(() => (bridge ? { bridge, state, dispatch } : null), [bridge, state]);
 
@@ -92,7 +113,7 @@ export function App() {
 
   return (
     <Context.Provider value={context}>
-      <div className="flex h-full min-w-[900px] flex-col">
+      <div className="flex h-full min-w-0 flex-col">
         <TopBar />
         <OfflineBanner />
         {/* keyed so each step starts fresh and its title takes focus */}
@@ -120,11 +141,11 @@ export function App() {
 function Starting() {
   return (
     <div className="flex h-full flex-col" aria-busy="true">
-      <header className="flex h-16 items-center border-b border-divider px-6 font-semibold">{t("app.name")}</header>
-      <div className="flex flex-col gap-4 px-8 py-8">
-        <Skeleton className="h-7 w-40" />
-        <Skeleton className="h-5 w-96" />
-        <Skeleton className="mt-4 h-48 w-[640px] rounded-panel" />
+      <header className="flex min-h-16 items-center border-b border-divider px-6 font-semibold">{t("app.name")}</header>
+      <div className="flex flex-col gap-4 px-4 py-8 sm:px-8">
+        <Skeleton className="h-7 w-40 max-w-full" />
+        <Skeleton className="h-5 w-96 max-w-full" />
+        <Skeleton className="mt-4 h-48 w-[640px] max-w-full rounded-panel" />
       </div>
     </div>
   );

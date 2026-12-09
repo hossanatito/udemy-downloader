@@ -221,3 +221,39 @@ def test_a_file_that_failed_is_named():
         "id": "file_failed",
         "params": {"file": "brief (v2).pdf"},
     }
+
+
+# --- splash and self-test ---------------------------------------------------------------------------------------
+
+
+def test_window_background_follows_theme():
+    from udemy_downloader.gui.splash import DARK_BG, LIGHT_BG, NativeSplash, window_background
+
+    assert window_background("dark") == DARK_BG
+    assert window_background("light") == LIGHT_BG
+    assert window_background("system") in {LIGHT_BG, DARK_BG}
+    # Safe no-op on non-Windows; on Windows this only constructs and closes cleanly without showing
+    splash = NativeSplash(dark=True)
+    if os.name != "nt":
+        splash.show()
+    splash.close()
+
+
+def test_selftest_finds_html_templates_and_runs_without_window(tmp_path):
+    from udemy_downloader.gui.selftest import _templates_present, run_self_test
+
+    templates = _templates_present()
+    assert "article_template.html" in templates and "quiz_template.html" in templates
+
+    out = tmp_path / "results.json"
+    run_self_test(
+        out,
+        with_window=False,
+        bundle=tmp_path,
+        page=tmp_path / "index.html",
+        tools_dir=tmp_path / "tools",
+    )
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data["checks"]["downloader_imports"]["ok"] is True
+    assert data["checks"]["templates_present"]["ok"] is True
+    assert "window" not in data["checks"]

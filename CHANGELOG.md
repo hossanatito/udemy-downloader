@@ -29,6 +29,12 @@ All notable changes to this project are documented here. The format is based on
 -   The desktop app's page (`gui/`): React, Vite and Tailwind, with the Sign in, Course, Download and Done steps,
     Settings and About, light and dark themes, and every text read from `docs/gui/copy.md` and `errors.md`. A mock
     bridge lets the screens run in a browser without Python. CI runs its tests and build in a new `frontend` job.
+-   Phase 3 packaging and polish for the desktop app: `packaging/youdemall.spec` bundles the real app (`gui/dist`,
+    bundled tools and HTML templates) and the Windows workflow builds and self-tests it; a lightweight native Win32
+    startup splash and theme-matched window background avoid a blank or white flash in dark mode; production builds
+    ship with a strict Content-Security-Policy; returning users start straight on the Course step if their saved
+    sign-in still passes; layouts adapt cleanly at 200% zoom, dialogs always focus the safe choice and restore focus
+    on close, and Escape closes Settings and About.
 
 ### Changed
 

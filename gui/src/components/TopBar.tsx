@@ -26,10 +26,10 @@ export function TopBar() {
   const inSettings = state.view !== "steps";
   return (
     <header className="border-b border-divider">
-      <div className="grid h-16 grid-cols-[1fr_auto_1fr] items-center gap-6 px-6">
+      <div className="flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 md:grid md:grid-cols-[1fr_auto_1fr] md:gap-6 md:px-6 md:py-0">
         <span className="font-semibold">{t("app.name")}</span>
-        <nav aria-label={t("steps.label")}>
-          <ol className="flex items-center gap-6">
+        <nav aria-label={t("steps.label")} className="order-3 w-full md:order-none md:w-auto">
+          <ol className="flex flex-wrap items-center gap-x-4 gap-y-1 md:gap-6">
             {STEPS.map((step, index) => {
               const done = index < current;
               const isCurrent = index === current && !inSettings;

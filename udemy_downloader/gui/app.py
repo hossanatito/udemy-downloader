@@ -12,6 +12,7 @@ import mimetypes
 import os
 import subprocess
 import sys
+import time
 import webbrowser
 from pathlib import Path
 
@@ -19,7 +20,9 @@ from udemy_downloader.constants import LOGGER_NAME
 from udemy_downloader.control import NO_WINDOW
 from udemy_downloader.gui import APP_NAME
 from udemy_downloader.gui.bridge import Bridge, Tools
+from udemy_downloader.gui.splash import NativeSplash, is_dark_theme, window_background
 
+STARTED = time.perf_counter()
 logger = logging.getLogger(f"{LOGGER_NAME}.gui")
 
 FROZEN = bool(getattr(sys, "frozen", False))
@@ -95,7 +98,17 @@ def _windows_clipboard(text: str) -> None:
 
 
 class AppBridge(Bridge):
-    """The bridge plus what only makes sense with a window: closing it."""
+    """The bridge plus what only makes sense with a window: closing it and dismissing the startup splash."""
+
+    def __init__(self, *args, on_ready=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._on_ready = on_ready
+
+    def get_state(self) -> dict:
+        if self._on_ready is not None:
+            self._on_ready()
+            self._on_ready = None
+        return super().get_state()
 
     def close_window(self) -> None:
         """Close, stopping any download (the page has asked first)."""
@@ -107,7 +120,21 @@ class AppBridge(Bridge):
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog=APP_NAME)
     parser.add_argument("--dev", metavar="URL", help="show the Vite dev server instead of the built page")
+    parser.add_argument("--self-test", type=Path, metavar="RESULTS.json", help="check the package and write JSON")
+    parser.add_argument("--no-window", action="store_true", help="skip the window check during --self-test")
     args = parser.parse_args(argv)
+
+    if args.self_test:
+        from udemy_downloader.gui.selftest import run_self_test
+
+        return run_self_test(
+            args.self_test,
+            with_window=not args.no_window,
+            bundle=BUNDLE,
+            page=PAGE,
+            tools_dir=TOOLS,
+            started_at=STARTED,
+        )
 
     import webview
 
@@ -120,11 +147,23 @@ def main(argv: list[str] | None = None) -> int:
     if not args.dev and not PAGE.is_file():
         print(f"The page isn't built: run npm run build in gui/ ({PAGE} is missing)", file=sys.stderr)
         return 1
+
     ui = WebviewUi()
     bridge = AppBridge(ui, tools=Tools.in_folder(TOOLS))
     bridge._force_close = False
+    theme = bridge._store.settings.theme
+    splash = NativeSplash(dark=is_dark_theme(theme))
+    bridge._on_ready = splash.close
+    splash.show()
+
     window = webview.create_window(
-        APP_NAME, url=url, js_api=bridge, width=1040, height=720, min_size=(900, 600), background_color="#fafafa"
+        APP_NAME,
+        url=url,
+        js_api=bridge,
+        width=1040,
+        height=720,
+        min_size=(900, 600),
+        background_color=window_background(theme),
     )
     ui.window = window
 
@@ -136,8 +175,12 @@ def main(argv: list[str] | None = None) -> int:
         bridge._close()
         return True
 
+    window.events.loaded += splash.close
     window.events.closing += closing
-    webview.start(private_mode=False, storage_path=str(Path(bridge._log.folder).parent / "webview"))
+    try:
+        webview.start(private_mode=False, storage_path=str(Path(bridge._log.folder).parent / "webview"))
+    finally:
+        splash.close()
     return 0
 
 

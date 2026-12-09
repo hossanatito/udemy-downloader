@@ -24,10 +24,35 @@ function copyPlugin(): Plugin {
   };
 }
 
+// Strict Content-Security-Policy for the built app served by pywebview's local HTTP server.
+// Only applied on production builds so Vite's dev HMR preamble keeps working.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self'",
+  "img-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+].join("; ");
+
+function cspPlugin(): Plugin {
+  return {
+    name: "youdemall-csp",
+    apply: "build",
+    transformIndexHtml() {
+      return [
+        { tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: CSP }, injectTo: "head-prepend" },
+      ];
+    },
+  };
+}
+
 export default defineConfig({
   // the built page is opened from disk by pywebview, so every path is relative
   base: "./",
-  plugins: [react(), tailwindcss(), copyPlugin()],
+  plugins: [react(), tailwindcss(), copyPlugin(), cspPlugin()],
   server: { fs: { allow: [".", docs] } },
   build: { outDir: "dist", assetsInlineLimit: 0, chunkSizeWarningLimit: 800 },
   test: { environment: "jsdom", globals: true, setupFiles: ["./src/test-setup.ts"] },

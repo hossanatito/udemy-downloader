@@ -1,7 +1,8 @@
 // The whole app against the mock bridge, as a person would use it: sign in, pick a course, download, finish.
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App";
+import { createMockBridge } from "../bridge/mock";
 
 const LINK = "https://www.udemy.com/course/watercolour-first-wash/";
 const LONG = { timeout: 8000 };
@@ -121,13 +122,16 @@ describe("the app", () => {
   it("asks first when Python says the window is closing mid-download", async () => {
     open();
     await screen.findByRole("button", { name: "Check" });
-    window.__youdemall!.confirmClose();
-    expect(await screen.findByRole("dialog", { name: "Close while downloading?" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Keep downloading" }));
+    act(() => {
+      window.__youdemall!.confirmClose();
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Close while downloading?" });
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Keep downloading" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep downloading" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("opens Settings and About, and changes the theme", async () => {
+  it("opens Settings and About, changes the theme, and closes with Escape", async () => {
     open();
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     fireEvent.click(await screen.findByRole("radio", { name: "Dark" }));
@@ -135,8 +139,37 @@ describe("the app", () => {
     fireEvent.click(screen.getByRole("button", { name: "About" }));
     expect(await screen.findByText("aria2 1.37.0, GPL v2 or later licence")).toBeTruthy();
     expect(screen.getByText("YouDemall Offline isn't made by or connected with Udemy.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Back" }));
+    // Escape steps back from About -> Settings -> Sign in
+    fireEvent.keyDown(window, { key: "Escape" });
+    await screen.findByRole("heading", { name: "Settings", level: 1 });
+    fireEvent.keyDown(window, { key: "Escape" });
     await screen.findByRole("heading", { name: "Sign in", level: 1 });
+  });
+
+  it("starts on Course when a remembered browser sign-in still passes", async () => {
+    history.replaceState(null, "", "/?speed=1000");
+    const mock = createMockBridge();
+    await mock.save_settings({ browser: "firefox" });
+    window.pywebview = { api: mock };
+    try {
+      render(<App />);
+      await screen.findByRole("heading", { name: "Course", level: 1 }, LONG);
+    } finally {
+      delete window.pywebview;
+    }
+  });
+
+  it("wires screen-reader descriptions for More options and folder controls", async () => {
+    open();
+    await signIn();
+    await loadCourse();
+    const changeBtn = screen.getByRole("button", { name: "Change" });
+    expect(changeBtn.getAttribute("aria-describedby")).toBe("save-folder-label");
+
+    fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    const h265 = screen.getByRole("checkbox", { name: /H\.265/ });
+    expect(h265.getAttribute("aria-describedby")).toBe("h265-help");
+    const parallel = screen.getByRole("combobox", { name: "Downloads at the same time" });
+    expect(parallel.getAttribute("aria-describedby")).toBe("parallel-help");
   });
 });

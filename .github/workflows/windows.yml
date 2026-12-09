@@ -59,6 +59,18 @@ jobs:
         with:
           python-version: "3.13"
 
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+
+      - name: Build the frontend
+        working-directory: gui
+        run: |
+          npm ci
+          npm run build
+
       - name: Install Poetry, dependencies, PyInstaller and pywebview
         run: |
           pip install "poetry~=2.4"
@@ -76,14 +88,14 @@ jobs:
       - name: Build with PyInstaller
         run: >
           poetry run pyinstaller --noconfirm --distpath packaging/dist --workpath packaging/build/pyinstaller
-          packaging/spike/youdemall-spike.spec
+          packaging/youdemall.spec
 
       - name: Check the package
-        run: pwsh packaging/spike/check-package.ps1 -Dist "packaging/dist/YouDemall Offline" -Out results
+        run: pwsh packaging/check-package.ps1 -Dist "packaging/dist/YouDemall Offline" -Out results
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: youdemall-spike-${{ matrix.os }}
+          name: youdemall-app-${{ matrix.os }}
           path: results/
           retention-days: 14
