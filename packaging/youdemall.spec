@@ -6,6 +6,7 @@
 #
 # YOUDEMALL_TOOLS points at another folder of fetched tools.
 import os
+import shutil
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
@@ -14,6 +15,7 @@ PACKAGING = Path(SPECPATH)
 ROOT = PACKAGING.parent
 GUI_DIST = ROOT / "gui" / "dist"
 ICON = ROOT / "docs" / "gui" / "icon" / "icon.ico"
+EXE_CONFIG = PACKAGING / "YouDemall Offline.exe.config"
 TOOLS = Path(os.environ.get("YOUDEMALL_TOOLS", ROOT / "packaging" / "build" / "tools"))
 
 if not (GUI_DIST / "index.html").is_file():
@@ -48,3 +50,4 @@ exe = EXE(
     upx=False,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="YouDemall Offline", upx=False)
+shutil.copy2(EXE_CONFIG, Path(DISTPATH) / "YouDemall Offline" / EXE_CONFIG.name)
