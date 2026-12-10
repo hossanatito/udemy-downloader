@@ -8,8 +8,11 @@ import pytest
 from udemy_downloader.gui.library import (
     CourseHistoryStore,
     MediaServer,
+    NotesStore,
     WatchProgressStore,
+    parse_transcript_cues,
     scan_library,
+    search_library_transcripts,
     srt_to_webvtt,
 )
 
@@ -73,7 +76,61 @@ def test_scan_library_discovers_chapters_videos_and_captions(tmp_path):
     assert course["chapters"][0]["title"] == "Getting Started"
     lecture = course["chapters"][0]["lectures"][0]
     assert lecture["title"] == "001 Welcome"
+    assert lecture["kind"] == "video"
     assert lecture["captions"][0]["lang"] == "en"
+
+
+def test_scan_library_indexes_html_articles_resources_and_transcript_search(tmp_path):
+    root = tmp_path / "Videos"
+    course_dir = root / "docker-deep-dive"
+    ch1 = course_dir / "01 - Basics"
+    ch1.mkdir(parents=True)
+    (ch1 / "001 Intro.mp4").write_bytes(b"video-data")
+    (ch1 / "001 Intro.en.vtt").write_text(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:04.500\nWelcome to Docker volumes.\n\n00:01:05.000 --> 00:01:09.000\nBind mounts vs named volumes.\n",
+        encoding="utf-8",
+    )
+    (ch1 / "002 Cheat Sheet.html").write_text("<h1>Cheat Sheet</h1>", encoding="utf-8")
+    (ch1 / "slides.pdf").write_bytes(b"%PDF-1.4 fake")
+
+    courses = scan_library([root], [], {})
+    assert len(courses) == 1
+    ch = courses[0]["chapters"][0]
+    assert [(lec["title"], lec["kind"]) for lec in ch["lectures"]] == [
+        ("001 Intro", "video"),
+        ("002 Cheat Sheet", "article"),
+    ]
+    assert len(ch["resources"]) == 1
+    assert ch["resources"][0]["name"] == "slides.pdf"
+    assert ch["resources"][0]["ext"] == "PDF"
+
+    cues = parse_transcript_cues(ch1 / "001 Intro.en.vtt")
+    assert len(cues) == 2
+    assert cues[1]["start"] == 65.0
+    assert "named volumes" in cues[1]["text"]
+
+    hits = search_library_transcripts(courses, "named volumes")
+    assert len(hits) == 1
+    assert hits[0]["match_in"] == "transcript"
+    assert hits[0]["timestamp"] == 65.0
+    assert hits[0]["lecture_id"] == "01 - Basics/001 Intro.mp4"
+
+
+def test_notes_store_adds_sorts_deletes_and_exports_markdown(tmp_path):
+    store = NotesStore(tmp_path / "notes.json")
+    n2 = store.add_note("course-a", "01/001 Intro.mp4", 95.0, "Check the config file")
+    n1 = store.add_note("course-a", "01/001 Intro.mp4", 12.5, "Great diagram")
+
+    notes = store.get_course_notes("course-a")["01/001 Intro.mp4"]
+    assert [n["id"] for n in notes] == [n1["id"], n2["id"]]
+
+    md = store.export_markdown("course-a", "Docker Deep Dive")
+    assert "# Docker Deep Dive - Study Notes" in md
+    assert "- **[00:12]** Great diagram" in md
+    assert "- **[01:35]** Check the config file" in md
+
+    assert store.delete_note("course-a", "01/001 Intro.mp4", n1["id"]) is True
+    assert len(NotesStore(tmp_path / "notes.json").get_course_notes("course-a")["01/001 Intro.mp4"]) == 1
 
 
 def test_srt_to_webvtt_converts_timestamps():

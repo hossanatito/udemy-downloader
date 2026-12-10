@@ -1,4 +1,5 @@
-import { ArrowSquareOutIcon, CheckIcon, GearSixIcon, WifiSlashIcon } from "@phosphor-icons/react";
+import { useState } from "react";
+import { ArrowSquareOutIcon, CheckIcon, DownloadSimpleIcon, GearSixIcon, WifiSlashIcon } from "@phosphor-icons/react";
 import { t } from "../copy";
 import { useApp } from "../state/context";
 import { STEPS, type Step } from "../state/store";
@@ -124,16 +125,39 @@ export function OfflineBanner() {
 
 export function UpdateBanner() {
   const { bridge, state } = useApp();
+  const [downloading, setDownloading] = useState(false);
   if (!state.update) return null;
-  const { url } = state.update;
+  const { url, installer_url, checksums_url } = state.update;
+
+  async function install() {
+    if (!bridge.install_update || !installer_url) {
+      void bridge.open_url(url);
+      return;
+    }
+    setDownloading(true);
+    try {
+      await bridge.install_update(installer_url, checksums_url ?? null, url);
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   return (
     <div role="status" className="border-b border-divider bg-accent-soft">
       <div className="mx-auto flex max-w-[1040px] flex-wrap items-center justify-between gap-3 px-4 py-1.5 text-caption text-accent-text sm:px-8">
-        <span className="font-medium">{t("banner.update")}</span>
-        <Button variant="link" onClick={() => void bridge.open_url(url)}>
-          {t("banner.update_get")}
-          <ArrowSquareOutIcon size={16} aria-hidden />
-        </Button>
+        <span className="font-medium">{downloading ? t("banner.update_downloading") : t("banner.update")}</span>
+        <div className="flex items-center gap-3">
+          {installer_url && bridge.install_update && (
+            <Button variant="link" disabled={downloading} onClick={() => void install()}>
+              <DownloadSimpleIcon size={15} aria-hidden />
+              {t("banner.update_install")}
+            </Button>
+          )}
+          <Button variant="link" onClick={() => void bridge.open_url(url)}>
+            {t("banner.update_get")}
+            <ArrowSquareOutIcon size={16} aria-hidden />
+          </Button>
+        </div>
       </div>
     </div>
   );

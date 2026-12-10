@@ -23,9 +23,15 @@ from udemy_downloader.gui.settings import data_dir
 logger = logging.getLogger(f"{LOGGER_NAME}.gui")
 
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".webm", ".m4v"}
+ARTICLE_EXTENSIONS = {".html", ".htm"}
 CAPTION_EXTENSIONS = {".vtt", ".srt"}
+IGNORED_EXTENSIONS = {".aria2", ".part", ".tmp"}
 
 _SRT_TIMESTAMP_RE = re.compile(r"(\d{2}:\d{2}:\d{2}),(\d{3})")
+_CUE_TIME_RE = re.compile(
+    r"(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{3})"
+)
+_TAG_RE = re.compile(r"<[^>]+>")
 _NATURAL_SPLIT_RE = re.compile(r"(\d+)")
 
 
@@ -59,6 +65,49 @@ def srt_to_webvtt(content: str) -> str:
     if not converted.lstrip().startswith("WEBVTT"):
         converted = "WEBVTT\n\n" + converted
     return converted
+
+
+def _hms_to_seconds(hours: str | None, minutes: str, seconds: str, millis: str) -> float:
+    return int(hours or 0) * 3600 + int(minutes) * 60 + int(seconds) + int(millis) / 1000.0
+
+
+def parse_transcript_cues(path: str | Path) -> list[dict]:
+    """Parse a .vtt or .srt caption file into structured [{start, end, text}] cues."""
+    try:
+        raw = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    text = raw.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    cues: list[dict] = []
+    blocks = re.split(r"\n{2,}", text)
+    for block in blocks:
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
+        if not lines:
+            continue
+        match = None
+        time_idx = -1
+        for idx, line in enumerate(lines):
+            m = _CUE_TIME_RE.search(line)
+            if m:
+                match = m
+                time_idx = idx
+                break
+        if match is None:
+            continue
+        start = _hms_to_seconds(match.group(1), match.group(2), match.group(3), match.group(4))
+        end = _hms_to_seconds(match.group(5), match.group(6), match.group(7), match.group(8))
+        cue_lines = lines[time_idx + 1 :]
+        body = _TAG_RE.sub("", " ".join(cue_lines)).strip()
+        if body:
+            cues.append({"start": round(start, 2), "end": round(end, 2), "text": body})
+    return cues
+
+
+def format_timestamp(seconds: float) -> str:
+    total = max(0, int(seconds))
+    h, rem = divmod(total, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
 
 def course_id_for(url: str | None = None, folder: str | Path | None = None, title: str | None = None) -> str:
@@ -240,66 +289,181 @@ class WatchProgressStore:
             return dict(updated)
 
 
+class NotesStore:
+    """Persists timestamped study notes and bookmarks per course and lecture in notes.json."""
+
+    def __init__(self, path: Path | None = None):
+        self.path = path or data_dir() / "notes.json"
+        self._lock = threading.Lock()
+        self._data: dict[str, dict[str, list[dict]]] = self._load()
+
+    def _load(self) -> dict[str, dict[str, list[dict]]]:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError):
+            logger.warning("Couldn't read %s, starting with empty notes", self.path, exc_info=True)
+            return {}
+        return raw if isinstance(raw, dict) else {}
+
+    def _save_locked(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self._data, indent=2), encoding="utf-8")
+        tmp.replace(self.path)
+
+    def get_course_notes(self, course_id: str) -> dict[str, list[dict]]:
+        with self._lock:
+            course_map = self._data.get(course_id)
+            if not isinstance(course_map, dict):
+                return {}
+            return {
+                lec_id: [dict(n) for n in notes] for lec_id, notes in course_map.items() if isinstance(notes, list)
+            }
+
+    def add_note(self, course_id: str, lecture_id: str, timestamp: float, text: str) -> dict:
+        clean = (text or "").strip()
+        note = {
+            "id": secrets.token_hex(6),
+            "timestamp": round(max(0.0, float(timestamp)), 2),
+            "text": clean,
+            "created_at": int(time.time() * 1000),
+        }
+        with self._lock:
+            course_map = self._data.setdefault(course_id, {})
+            notes = list(course_map.get(lecture_id) or [])
+            notes.append(note)
+            notes.sort(key=lambda item: (item.get("timestamp", 0), item.get("created_at", 0)))
+            course_map[lecture_id] = notes
+            self._save_locked()
+        return dict(note)
+
+    def delete_note(self, course_id: str, lecture_id: str, note_id: str) -> bool:
+        with self._lock:
+            course_map = self._data.get(course_id)
+            if not isinstance(course_map, dict) or lecture_id not in course_map:
+                return False
+            before = len(course_map[lecture_id])
+            course_map[lecture_id] = [n for n in course_map[lecture_id] if n.get("id") != note_id]
+            if len(course_map[lecture_id]) == before:
+                return False
+            if not course_map[lecture_id]:
+                course_map.pop(lecture_id, None)
+            self._save_locked()
+            return True
+
+    def export_markdown(self, course_id: str, course_title: str) -> str:
+        notes_by_lecture = self.get_course_notes(course_id)
+        lines = [f"# {course_title} - Study Notes", ""]
+        if not notes_by_lecture:
+            lines.append("_No notes yet._")
+            return "\n".join(lines)
+        for lecture_id in sorted(notes_by_lecture, key=_natural_key):
+            lecture_name = lecture_id.rsplit("/", 1)[-1]
+            lecture_name = re.sub(r"\.[^.]+$", "", lecture_name)
+            lines.append(f"## {lecture_name}")
+            lines.append("")
+            for note in notes_by_lecture[lecture_id]:
+                ts = format_timestamp(note.get("timestamp", 0))
+                lines.append(f"- **[{ts}]** {note.get('text', '')}")
+            lines.append("")
+        return "\n".join(lines).rstrip() + "\n"
+
+
 def _scan_course_folder(
     course_dir: Path,
     history_entry: dict | None,
     progress_by_course: dict[str, dict],
 ) -> dict | None:
-    """Inspect a single course directory for chapters, video lectures, and paired captions."""
+    """Inspect a single course directory for chapters, videos, HTML articles/quizzes, captions, and resources."""
     if not course_dir.is_dir():
         return None
 
     chapters: list[dict] = []
     total_bytes = 0
 
-    def collect_videos(directory: Path, chapter_title: str, chapter_index: int) -> dict | None:
+    def collect_chapter(directory: Path, chapter_title: str, chapter_index: int) -> dict | None:
         nonlocal total_bytes
         try:
             entries = sorted(directory.iterdir(), key=lambda p: _natural_key(p.name))
         except OSError:
             return None
-        videos = [p for p in entries if p.is_file() and p.suffix.lower() in VIDEO_EXTENSIONS]
-        if not videos:
+        files = [p for p in entries if p.is_file() and not p.name.startswith(".")]
+        if not files:
             return None
-        caption_files = [p for p in entries if p.is_file() and p.suffix.lower() in CAPTION_EXTENSIONS]
+
+        caption_files = [p for p in files if p.suffix.lower() in CAPTION_EXTENSIONS]
         lectures = []
-        for video in videos:
+        resources = []
+
+        for item in files:
+            ext = item.suffix.lower()
+            if ext in CAPTION_EXTENSIONS or ext in IGNORED_EXTENSIONS:
+                continue
             try:
-                size = video.stat().st_size
+                size = item.stat().st_size
             except OSError:
                 size = 0
             if size == 0:
                 continue
-            total_bytes += size
-            stem = video.stem
-            captions = []
-            seen_langs: set[str] = set()
-            # Prefer .vtt over .srt when both exist for the same language
-            matching_captions = sorted(
-                (c for c in caption_files if c.stem == stem or c.stem.startswith(stem + ".")),
-                key=lambda c: (0 if c.suffix.lower() == ".vtt" else 1, c.name.lower()),
-            )
-            for caption in matching_captions:
-                lang = _caption_language_from_name(stem, caption)
-                if lang in seen_langs:
-                    continue
-                seen_langs.add(lang)
-                captions.append(
-                    {"lang": lang, "label": lang.upper() if len(lang) <= 3 else lang, "path": str(caption)}
+
+            if ext in VIDEO_EXTENSIONS:
+                total_bytes += size
+                stem = item.stem
+                captions = []
+                seen_langs: set[str] = set()
+                # Prefer .vtt over .srt when both exist for the same language
+                matching_captions = sorted(
+                    (c for c in caption_files if c.stem == stem or c.stem.startswith(stem + ".")),
+                    key=lambda c: (0 if c.suffix.lower() == ".vtt" else 1, c.name.lower()),
                 )
-            rel_id = str(video.relative_to(course_dir)).replace("\\", "/")
-            lectures.append(
-                {
-                    "id": rel_id,
-                    "title": stem,
-                    "path": str(video),
-                    "size_bytes": size,
-                    "captions": captions,
-                }
-            )
+                for caption in matching_captions:
+                    lang = _caption_language_from_name(stem, caption)
+                    if lang in seen_langs:
+                        continue
+                    seen_langs.add(lang)
+                    captions.append(
+                        {"lang": lang, "label": lang.upper() if len(lang) <= 3 else lang, "path": str(caption)}
+                    )
+                rel_id = str(item.relative_to(course_dir)).replace("\\", "/")
+                lectures.append(
+                    {
+                        "id": rel_id,
+                        "title": stem,
+                        "kind": "video",
+                        "path": str(item),
+                        "size_bytes": size,
+                        "captions": captions,
+                    }
+                )
+            elif ext in ARTICLE_EXTENSIONS:
+                total_bytes += size
+                rel_id = str(item.relative_to(course_dir)).replace("\\", "/")
+                lectures.append(
+                    {
+                        "id": rel_id,
+                        "title": item.stem,
+                        "kind": "article",
+                        "path": str(item),
+                        "size_bytes": size,
+                        "captions": [],
+                    }
+                )
+            else:
+                total_bytes += size
+                resources.append(
+                    {
+                        "name": item.name,
+                        "path": str(item),
+                        "ext": ext.lstrip(".").upper() or "FILE",
+                        "size_bytes": size,
+                    }
+                )
+
         if not lectures:
             return None
-        return {"index": chapter_index, "title": chapter_title, "lectures": lectures}
+        return {"index": chapter_index, "title": chapter_title, "lectures": lectures, "resources": resources}
 
     try:
         subdirs = sorted((p for p in course_dir.iterdir() if p.is_dir()), key=lambda p: _natural_key(p.name))
@@ -307,13 +471,13 @@ def _scan_course_folder(
         subdirs = []
 
     chapter_idx = 1
-    root_chapter = collect_videos(course_dir, "Lectures", chapter_idx)
+    root_chapter = collect_chapter(course_dir, "Lectures", chapter_idx)
     if root_chapter:
         chapters.append(root_chapter)
         chapter_idx += 1
 
     for subdir in subdirs:
-        chapter = collect_videos(subdir, _pretty_folder_name(subdir.name), chapter_idx)
+        chapter = collect_chapter(subdir, _pretty_folder_name(subdir.name), chapter_idx)
         if chapter:
             chapters.append(chapter)
             chapter_idx += 1
@@ -350,6 +514,57 @@ def _scan_course_folder(
         "positions": positions,
         "updated_at": int((history_entry or {}).get("updated_at") or mtime),
     }
+
+
+def search_library_transcripts(courses: list[dict], query: str, limit: int = 40) -> list[dict]:
+    """Search lecture titles and caption transcripts across all offline library courses."""
+    needle = (query or "").strip().lower()
+    if len(needle) < 2:
+        return []
+    hits: list[dict] = []
+    for course in courses:
+        for chapter in course.get("chapters") or []:
+            for lecture in chapter.get("lectures") or []:
+                if needle in (lecture.get("title") or "").lower():
+                    hits.append(
+                        {
+                            "course_id": course["id"],
+                            "course_title": course["title"],
+                            "lecture_id": lecture["id"],
+                            "lecture_title": lecture["title"],
+                            "chapter_title": chapter["title"],
+                            "timestamp": 0.0,
+                            "snippet": lecture["title"],
+                            "match_in": "title",
+                        }
+                    )
+                    if len(hits) >= limit:
+                        return hits
+                for caption in lecture.get("captions") or []:
+                    cues = parse_transcript_cues(caption["path"])
+                    matched_for_lecture = 0
+                    for cue in cues:
+                        if needle in cue["text"].lower():
+                            hits.append(
+                                {
+                                    "course_id": course["id"],
+                                    "course_title": course["title"],
+                                    "lecture_id": lecture["id"],
+                                    "lecture_title": lecture["title"],
+                                    "chapter_title": chapter["title"],
+                                    "timestamp": cue["start"],
+                                    "snippet": cue["text"],
+                                    "match_in": "transcript",
+                                }
+                            )
+                            matched_for_lecture += 1
+                            if len(hits) >= limit or matched_for_lecture >= 3:
+                                break
+                    if len(hits) >= limit:
+                        return hits
+                    if matched_for_lecture > 0:
+                        break  # avoid duplicate hits across multiple language tracks
+    return hits
 
 
 def scan_library(
@@ -522,11 +737,12 @@ class MediaServer:
                             pass
                     return
 
-                content_type = (
-                    "text/vtt; charset=utf-8"
-                    if ext == ".vtt"
-                    else mimetypes.guess_type(str(target))[0] or "application/octet-stream"
-                )
+                if ext == ".vtt":
+                    content_type = "text/vtt; charset=utf-8"
+                elif ext in ARTICLE_EXTENSIONS:
+                    content_type = "text/html; charset=utf-8"
+                else:
+                    content_type = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
                 try:
                     file_size = target.stat().st_size
                 except OSError:

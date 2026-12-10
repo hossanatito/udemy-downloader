@@ -1,6 +1,7 @@
 import logging
 import os
 import subprocess
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -87,15 +88,18 @@ class MediaDownloader:
         # choosing an encoder (nvenc only encodes h265 here) implies h265
         self.use_h265 = config.use_h265 or config.use_nvenc or config.h265_encoder != "libx265"
         self._h265_encoder: str | None = None
+        self._encoder_lock = threading.Lock()
 
     @property
     def h265_encoder(self) -> str:
         """libx265, nvenc, qsv or amf. With auto, found by a test encode the first time it's needed."""
         if self._h265_encoder is None:
-            choice = "nvenc" if self.config.use_nvenc else self.config.h265_encoder
-            if choice == "auto":
-                choice = pick_h265_encoder(self.config.ffmpeg_path, self.logger)
-            self._h265_encoder = choice
+            with self._encoder_lock:
+                if self._h265_encoder is None:
+                    choice = "nvenc" if self.config.use_nvenc else self.config.h265_encoder
+                    if choice == "auto":
+                        choice = pick_h265_encoder(self.config.ffmpeg_path, self.logger)
+                    self._h265_encoder = choice
         return self._h265_encoder
 
     def ytdlp_command(self) -> list[str]:
@@ -103,6 +107,8 @@ class MediaDownloader:
         command = [self.config.ytdlp_path, *YTDLP_PROGRESS_ARGS]
         if self.config.ffmpeg_path != "ffmpeg":
             command += ["--ffmpeg-location", self.config.ffmpeg_path]
+        if self.config.max_download_rate:
+            command += ["--limit-rate", self.config.max_download_rate]
         return command
 
     def ytdlp_env(self) -> dict[str, str] | None:
@@ -440,7 +446,10 @@ class MediaDownloader:
                 self.logger.error(f"      > HLS download failed with return code {ret_code}")
                 return False
 
-            ret_code = download_aria(url, chapter_dir, lecture_path.name, aria2c=self.config.aria2c_path)
+            aria_kwargs = {"aria2c": self.config.aria2c_path}
+            if self.config.max_download_rate:
+                aria_kwargs["max_rate"] = self.config.max_download_rate
+            ret_code = download_aria(url, chapter_dir, lecture_path.name, **aria_kwargs)
             self.logger.debug(f"      > Download return code: {ret_code}")
             if self.use_h265:
                 self.encode_h265(lecture_path)
@@ -466,9 +475,10 @@ class MediaDownloader:
 
         self.logger.info("    >  Downloading caption: '%s'", filepath.name)
         try:
-            ret_code = download_aria(
-                caption.get("download_url"), lecture_dir, filepath.name, aria2c=self.config.aria2c_path
-            )
+            aria_kwargs = {"aria2c": self.config.aria2c_path}
+            if self.config.max_download_rate:
+                aria_kwargs["max_rate"] = self.config.max_download_rate
+            ret_code = download_aria(caption.get("download_url"), lecture_dir, filepath.name, **aria_kwargs)
             self.logger.debug(f"      > Download return code: {ret_code}")
         except Cancelled:
             raise

@@ -135,6 +135,24 @@ describe("time left", () => {
     );
     // three lectures in 6 minutes, three to go
     expect(timeLeft(done.download!, 360_000)).toBe("About 6 minutes left");
+    // if 3 minutes of those 6 minutes were spent paused, active pace is 3 min for 3 lectures -> 3 minutes left
+    const withPause = { ...done.download!, pausedMs: 180_000 };
+    expect(timeLeft(withPause, 360_000)).toBe("About 3 minutes left");
+  });
+
+  it("sets playerJump and toggles paletteOpen cleanly", () => {
+    const jumped = reduce(initialState, {
+      type: "open_player",
+      courseId: "watercolour-first-wash",
+      lectureId: "1/001 Welcome.mp4",
+      timestamp: 45,
+    });
+    expect(jumped.tab).toBe("library");
+    expect(jumped.playerCourseId).toBe("watercolour-first-wash");
+    expect(jumped.playerJump).toMatchObject({ lectureId: "1/001 Welcome.mp4", timestamp: 45 });
+
+    const opened = reduce(jumped, { type: "palette", open: true });
+    expect(opened.paletteOpen).toBe(true);
   });
 });
 

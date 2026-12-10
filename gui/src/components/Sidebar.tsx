@@ -3,6 +3,7 @@ import {
   DownloadSimpleIcon,
   FilmStripIcon,
   GearSixIcon,
+  MagnifyingGlassIcon,
   ScrollIcon,
   UserCheckIcon,
 } from "@phosphor-icons/react";
@@ -63,7 +64,7 @@ export function Sidebar() {
       aria-label={t("app.name")}
       className="flex w-[224px] shrink-0 flex-col justify-between px-3 py-4 select-none"
     >
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4">
         {/* Brand */}
         <div className="flex items-center gap-2.5 px-2.5 pt-1">
           <AppLogo size={26} />
@@ -82,6 +83,21 @@ export function Sidebar() {
             )}
           </div>
         </div>
+
+        {/* Quick Search / Command Palette trigger */}
+        <button
+          type="button"
+          onClick={() => dispatch({ type: "palette", open: true })}
+          className="flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-divider bg-surface/70 px-3 text-[13px] text-muted transition-colors duration-[var(--duration)] hover:border-strong hover:text-text"
+        >
+          <span className="flex items-center gap-2 truncate">
+            <MagnifyingGlassIcon size={15} className="shrink-0" aria-hidden />
+            <span className="truncate">{t("palette.trigger")}</span>
+          </span>
+          <kbd className="rounded border border-divider bg-bg px-1.5 py-0.5 font-mono text-[10px] text-muted">
+            Ctrl+K
+          </kbd>
+        </button>
 
         {/* Primary navigation */}
         <nav className="flex flex-col gap-1" aria-label="Main">

@@ -49,6 +49,8 @@ document can't drift from them.
 | sign_in.cookies_file_help | A cookies.txt file exported from your browser with a cookies extension. | | |
 | sign_in.cookies_file_choose | Choose file | B | |
 | sign_in.empty | Choose your browser, then press Check. | | Empty state. |
+| sign_in.portal_label | Organization portal | | Optional Udemy Business subdomain. |
+| sign_in.portal_help | Leave as www for standard udemy.com, or enter your company subdomain. | | |
 
 ## 2. Course
 
@@ -74,6 +76,7 @@ document can't drift from them.
 | course.save_videos | Videos | | |
 | course.save_captions | Captions | | |
 | course.captions_language | Caption language | | |
+| course.captions_all | All available | | Download every caption language offered. |
 | course.save_files | Course files | | Downloadable files and articles. |
 | course.save_quizzes | Quizzes and exercises | | |
 | course.quality_label | Video quality | | |
@@ -84,6 +87,7 @@ document can't drift from them.
 | course.folder_label | Save to | | |
 | course.folder_change | Change | B | Opens the folder picker. |
 | course.folder_free | {size} free on this drive | | |
+| course.estimated_size | About {size} needed | | Estimated download size for the selected lectures. |
 | course.more_options | More options | B | Disclosure. |
 | course.h265 | Smaller files (H.265) | | |
 | course.h265_help | Takes longer. Windows' own player may need the free HEVC Video Extensions from the Microsoft Store. VLC plays them without it. | | |
@@ -118,6 +122,7 @@ document can't drift from them.
 | download.pause | Pause | B | |
 | download.resume | Resume | B | Replaces Pause while paused. |
 | download.cancel | Cancel | B | |
+| download.cancel_all | Stop all | B | Stops the active download and clears queued courses. |
 | download.pausing | Pausing after this file... | | Live region. |
 | download.awake | Your computer will stay awake until the download finishes. | | Small note under the buttons. |
 | download.announce | {done} of {total} lectures saved | | Polite live region, every 10 lectures or 30 seconds. |
@@ -156,6 +161,9 @@ document can't drift from them.
 | dialog.many_body | It may take a long time and use a lot of space. | | |
 | dialog.many_confirm | Download | B | |
 | dialog.many_back | Back | B | |
+| dialog.power_title | Downloads finished | | |
+| dialog.power_sleep | Your computer will go to sleep in {seconds} seconds. | | |
+| dialog.power_shutdown | Your computer will shut down in {seconds} seconds. | | |
 
 ## Banners and notices
 
@@ -164,6 +172,8 @@ document can't drift from them.
 | banner.offline | No internet connection. Downloads will continue when you're back online. | | Across the top of the window. |
 | banner.update | A new version is available. | | Phase 4. |
 | banner.update_get | Get it | B | Opens the releases page. |
+| banner.update_install | Install update | B | Downloads and runs the verified installer. |
+| banner.update_downloading | Downloading update... | | Shown while fetching the installer. |
 
 ## Settings
 
@@ -187,6 +197,8 @@ document can't drift from them.
 | settings.section_video_desc | Balance file size, picture quality, and download speed. | | |
 | settings.section_appearance | Appearance | | |
 | settings.section_appearance_desc | Match your system look or pick light or dark mode. | | |
+| settings.section_library | Library and backup | | |
+| settings.section_library_desc | Scan extra folders for offline courses or export a backup of your progress and notes. | | |
 | settings.keep_vtt | Keep original VTT | | |
 | settings.keep_vtt_help | Keep original subtitle files alongside converted SRT captions. | | |
 | settings.id_folder | Use course ID | | |
@@ -202,6 +214,16 @@ document can't drift from them.
 | settings.preset_label | Encoding speed | | |
 | settings.parallel_lectures | Lectures at once | | |
 | settings.parallel_lectures_help | Download multiple lectures simultaneously (1 to 4). | | |
+| settings.speed_limit | Speed limit | | |
+| settings.speed_unlimited | Unlimited | | |
+| settings.post_action | When queue finishes | | |
+| settings.post_none | Do nothing | | |
+| settings.post_notify | Show notification | | |
+| settings.post_sleep | Sleep computer | | |
+| settings.post_shutdown | Shut down computer | | |
+| settings.add_folder | Add folder | B | |
+| settings.export_backup | Export backup | B | |
+| settings.backup_done | Backup saved | | |
 | settings.test_signin | Test sign in | B | |
 
 ## Navigation and Dashboard
@@ -215,6 +237,18 @@ document can't drift from them.
 | dash.subtitle | Paste a Udemy course link to inspect its chapters and save it offline. | | |
 | dash.paste_placeholder | Paste a Udemy course link... | | |
 | dash.lookup | Look up | B | |
+| dash.browse_enrolled | My courses | B | Opens enrolled courses picker. |
+| dash.batch_import | Batch add | B | Opens multi-URL import dialog. |
+| dash.enrolled_title | Your Udemy courses | | |
+| dash.enrolled_subtitle | Choose courses from your account to add to your dashboard. | | |
+| dash.enrolled_search | Search your courses... | | |
+| dash.enrolled_add | Add selected | B | |
+| dash.enrolled_download | Download selected | B | |
+| dash.enrolled_empty | No courses found in your account. | | |
+| dash.enrolled_loading | Loading your Udemy courses... | | |
+| dash.batch_title | Add multiple courses | | |
+| dash.batch_placeholder | Paste one Udemy course link per line... | | |
+| dash.batch_add | Add courses | B | |
 | dash.stat_courses | Courses | | |
 | dash.stat_downloading | Downloading | | |
 | dash.stat_finished | Finished | | |
@@ -235,10 +269,19 @@ document can't drift from them.
 | dash.status_failed | Needs attention | | |
 | dash.chapters | Chapters | B | |
 | dash.download_all | Download all | B | |
+| dash.check_updates | Check updates | B | |
+| dash.up_to_date | Up to date | | |
+| dash.new_lectures | {count} new lectures | | |
+| dash.download_new | Download new | B | |
 | dash.watch | Watch | B | |
 | dash.details | View progress | B | |
 | dash.remove | Remove | B | |
 | dash.clear_history | Clear finished | B | |
+| dash.clear_confirm_title | Clear finished courses? | | |
+| dash.clear_confirm_body | This removes finished, stopped, and failed entries from your list. Downloaded files stay on disk. | | |
+| dash.clear_confirm | Clear list | B | |
+| dash.move_up | Move up | B | |
+| dash.move_down | Move down | B | |
 | dash.empty_title | No courses yet | | |
 | dash.empty_body | Paste a Udemy course link above to preview chapters and start saving lectures offline. | | |
 | dash.queued_notice | Added to the download queue. It will start automatically next. | | |
@@ -252,6 +295,19 @@ document can't drift from them.
 | library.subtitle | Watch your saved courses offline right inside the app. | | |
 | library.search_placeholder | Search library... | | |
 | library.refresh | Refresh | B | |
+| library.filter_all | All | B | |
+| library.filter_in_progress | In progress | B | |
+| library.filter_unwatched | Not started | B | |
+| library.filter_completed | Completed | B | |
+| library.sort_recent | Recently watched | | |
+| library.sort_size | Largest first | | |
+| library.sort_progress | Most watched | | |
+| library.sort_title | Title A to Z | | |
+| library.transcript_hits | Matches inside transcripts | | |
+| library.delete_files | Delete files | B | |
+| library.delete_title | Delete downloaded files? | | |
+| library.delete_body | This permanently deletes the video files for {title} from your computer. Your notes and progress stay saved. | | |
+| library.delete_confirm | Delete files | B | |
 | library.continue | Continue watching | | |
 | library.resume | Resume | B | |
 | library.watched_progress | {watched} of {total} watched | | |
@@ -260,12 +316,42 @@ document can't drift from them.
 | library.go_courses | Go to courses | B | |
 | player.back | Back to library | B | |
 | player.lectures | Lectures | | |
+| player.tab_lectures | Lectures | B | |
+| player.tab_transcript | Transcript | B | |
+| player.tab_notes | Notes | B | |
 | player.mark_watched | Mark watched | B | |
 | player.watched | Watched | B | |
 | player.previous | Previous | B | |
 | player.next | Next | B | |
+| player.autoplay | Autoplay | B | |
+| player.up_next | Up next in {seconds}s | | |
+| player.play_now | Play now | B | |
+| player.pip | Mini player | B | |
+| player.theatre | Theatre mode | B | |
+| player.open_external | External player | B | |
+| player.codec_error | This video couldn't play inside the app. Open it in your computer's media player instead. | | |
+| player.transcript_empty | No captions available for this lecture. | | |
+| player.transcript_search | Search transcript... | | |
+| player.notes_placeholder | Add a timestamped note (Enter to save)... | | |
+| player.notes_save | Save note | B | |
+| player.notes_export | Export notes | B | |
+| player.notes_empty | No notes for this lecture yet. | | |
+| player.resources | Course files | | |
+| player.loop_set_a | Set loop | B | |
+| player.loop_set_b | End loop | B | |
+| player.loop_clear | Clear loop | B | |
 | player.captions_off | Captions off | | |
-| player.shortcuts | Space play/pause, arrows seek, F fullscreen, N next | | |
+| player.shortcuts | Space play/pause, arrows seek, F fullscreen, B note, N next | | |
+
+## Command Palette
+
+| Key | Text | Kind | Notes |
+| --- | ---- | ---- | ----- |
+| palette.trigger | Quick search | B | Sidebar shortcut button. |
+| palette.placeholder | Jump to a course, tab, or action... | | |
+| palette.empty | No matching commands or courses. | | |
+| shortcuts.title | Keyboard shortcuts | | Cheat sheet modal title. |
+| shortcuts.trigger | Shortcuts | B | Command palette & footer trigger. |
 
 ## Activity Log
 

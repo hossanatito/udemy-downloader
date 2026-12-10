@@ -12,8 +12,9 @@ Elsewhere (for development) the XDG folders are used. YOUDEMALL_HOME puts both i
 import json
 import logging
 import os
+import re
 import sys
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from udemy_downloader.constants import LOGGER_NAME
@@ -25,10 +26,14 @@ QUALITIES = ("best", "1080", "720", "480")
 THEMES = ("system", "light", "dark")
 H265_ENCODERS = ("auto", "libx265", "nvenc", "qsv", "amf")
 H265_PRESETS = ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow")
+SPEED_LIMITS = ("unlimited", "1M", "2M", "5M", "10M", "20M")
+POST_ACTIONS = ("none", "notify", "sleep", "shutdown")
+PLAYER_SPEEDS = (0.75, 1.0, 1.25, 1.5, 2.0)
 MIN_H265_CRF = 18
 MAX_H265_CRF = 35
 MAX_PARALLEL = 10
 MAX_PARALLEL_LECTURES = 4
+_PORTAL_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 
 
 def config_dir() -> Path:
@@ -105,11 +110,25 @@ def system_language() -> str:
     return "en"
 
 
+def normalize_portal(value: str | None) -> str:
+    """Normalize a Udemy subdomain or host (e.g. 'acme.udemy.com' -> 'acme', empty -> 'www')."""
+    raw = (value or "").strip().lower()
+    if raw.startswith("https://"):
+        raw = raw[8:]
+    elif raw.startswith("http://"):
+        raw = raw[7:]
+    raw = raw.split("/", 1)[0]
+    if raw.endswith(".udemy.com"):
+        raw = raw[: -len(".udemy.com")]
+    return raw or "www"
+
+
 @dataclass
 class Settings:
     # sign in: a browser id from browsers.py, or "file" with cookies_file
     browser: str | None = None
     cookies_file: str | None = None
+    portal: str = "www"
     # what to save, and how
     folder: str | None = None  # None: default_folder()
     quality: str = "best"
@@ -124,9 +143,15 @@ class Settings:
     h265_preset: str = "medium"
     parallel: int = 4
     parallel_lectures: int = 2
+    speed_limit: str = "unlimited"
+    post_download_action: str = "notify"
+    min_free_mb: int = 500
     numbering: bool = False
     keep_vtt: bool = False
     id_as_course_name: bool = False
+    player_speed: float = 1.0
+    player_autoplay: bool = True
+    extra_library_folders: list[str] = field(default_factory=list)
     theme: str = "system"
 
     def to_json(self) -> dict:
@@ -138,10 +163,14 @@ class Settings:
         """Apply the valid changes, return the names of the ones that weren't."""
         rejected = []
         for name, value in changes.items():
+            if name == "portal" and isinstance(value, str):
+                value = normalize_portal(value)
+            if name == "player_speed" and isinstance(value, (int, float)) and not isinstance(value, bool):
+                value = float(value)
             if not _valid(name, value):
                 rejected.append(name)
                 continue
-            setattr(self, name, value)
+            setattr(self, name, list(value) if name == "extra_library_folders" else value)
         return rejected
 
 
@@ -151,6 +180,8 @@ _FIELDS = {field.name: field for field in fields(Settings)}
 def _valid(name: str, value) -> bool:
     if name not in _FIELDS:
         return False
+    if name == "portal":
+        return isinstance(value, str) and bool(_PORTAL_RE.match(value))
     if name == "quality":
         return value in QUALITIES
     if name == "theme":
@@ -159,12 +190,22 @@ def _valid(name: str, value) -> bool:
         return value in H265_ENCODERS
     if name == "h265_preset":
         return value in H265_PRESETS
+    if name == "speed_limit":
+        return value in SPEED_LIMITS
+    if name == "post_download_action":
+        return value in POST_ACTIONS
+    if name == "min_free_mb":
+        return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 50_000
+    if name == "player_speed":
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and float(value) in PLAYER_SPEEDS
     if name == "h265_crf":
         return isinstance(value, int) and not isinstance(value, bool) and MIN_H265_CRF <= value <= MAX_H265_CRF
     if name == "parallel":
         return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_PARALLEL
     if name == "parallel_lectures":
         return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_PARALLEL_LECTURES
+    if name == "extra_library_folders":
+        return isinstance(value, list) and all(isinstance(item, str) and item.strip() != "" for item in value)
     if name in ("browser", "cookies_file", "folder", "caption_language"):
         return value is None or (isinstance(value, str) and value != "")
     return isinstance(value, bool)
@@ -205,7 +246,11 @@ class SettingsStore:
 
     def reset(self) -> None:
         """Back to the defaults, but stay signed in."""
-        self.settings = Settings(browser=self.settings.browser, cookies_file=self.settings.cookies_file)
+        self.settings = Settings(
+            browser=self.settings.browser,
+            cookies_file=self.settings.cookies_file,
+            portal=self.settings.portal,
+        )
         self.save()
 
 

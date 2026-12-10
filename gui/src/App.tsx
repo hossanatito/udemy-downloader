@@ -3,6 +3,8 @@ import type { Dispatch } from "react";
 import { connect } from "./bridge";
 import type { Bridge, Theme } from "./bridge/types";
 import { AppLogo } from "./components/AppLogo";
+import { CommandPalette } from "./components/CommandPalette";
+import { ShortcutsModal } from "./components/ShortcutsModal";
 import { Sidebar } from "./components/Sidebar";
 import { OfflineBanner, UpdateBanner } from "./components/TopBar";
 import { Dialog, Skeleton } from "./components/ui";
@@ -65,13 +67,22 @@ export function App() {
   useTheme(state.settings?.theme);
 
   useEffect(() => {
+    let activeBridge: Bridge | null = null;
+    let current = true;
     // Python sends events in batches of up to ten a second
     window.__youdemall = {
-      receive: (events) => dispatch({ type: "events", events }),
+      receive: (events) => {
+        dispatch({ type: "events", events });
+        if (events.some((event) => event.type === "run_finished") && activeBridge?.get_library) {
+          void activeBridge.get_library().then((items) => {
+            if (current) dispatch({ type: "library", library: items });
+          });
+        }
+      },
       confirmClose: () => dispatch({ type: "close_asked", asked: true }),
     };
-    let current = true;
     void connect().then(async (connected) => {
+      activeBridge = connected;
       const app = await connected.get_state();
       if (!current) return;
       setBridge(connected);
@@ -90,7 +101,11 @@ export function App() {
         await jumpTo(step, connected, dispatch);
       } else if (app.settings.browser) {
         // Returning users land directly on the Courses dashboard if their remembered sign-in still passes.
-        const signedIn = await connected.check_sign_in(app.settings.browser, app.settings.cookies_file);
+        const signedIn = await connected.check_sign_in(
+          app.settings.browser,
+          app.settings.cookies_file,
+          app.settings.portal,
+        );
         if (current && signedIn.ok) {
           dispatch({ type: "signed_in", name: signedIn.name });
           dispatch({ type: "step", step: "course" });
@@ -101,6 +116,31 @@ export function App() {
       current = false;
     };
   }, []);
+
+  // Global Ctrl+K / Cmd+K opens the Command Palette; ? opens Keyboard shortcuts.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        dispatch({ type: "palette", open: !state.paletteOpen });
+        return;
+      }
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (
+        event.key === "?" &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        tag !== "INPUT" &&
+        tag !== "TEXTAREA" &&
+        tag !== "SELECT"
+      ) {
+        event.preventDefault();
+        dispatch({ type: "shortcuts", open: !state.shortcutsOpen });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [state.paletteOpen, state.shortcutsOpen]);
 
   // Escape closes About -> Settings when no modal dialog is open.
   useEffect(() => {
@@ -162,6 +202,16 @@ export function App() {
             </div>
           </div>
         </div>
+        <CommandPalette />
+        <ShortcutsModal />
+        <PostActionDialog
+          action={state.pendingPostAction}
+          onConfirm={(action) => {
+            dispatch({ type: "post_action", action: null });
+            void context.bridge.run_post_action?.(action);
+          }}
+          onCancel={() => dispatch({ type: "post_action", action: null })}
+        />
         <Dialog
           open={state.closeAsked}
           title={t("dialog.close_title")}
@@ -176,6 +226,44 @@ export function App() {
         />
       </div>
     </Context.Provider>
+  );
+}
+
+function PostActionDialog({
+  action,
+  onConfirm,
+  onCancel,
+}: {
+  action: "sleep" | "shutdown" | null;
+  onConfirm: (action: "sleep" | "shutdown") => void;
+  onCancel: () => void;
+}) {
+  const [seconds, setSeconds] = useState(60);
+
+  useEffect(() => {
+    if (!action) {
+      setSeconds(60);
+      return;
+    }
+    if (seconds <= 0) {
+      onConfirm(action);
+      return;
+    }
+    const timer = setTimeout(() => setSeconds((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [action, seconds, onConfirm]);
+
+  if (!action) return null;
+  return (
+    <Dialog
+      open
+      title={t("dialog.power_title")}
+      body={t(action === "sleep" ? "dialog.power_sleep" : "dialog.power_shutdown", { seconds })}
+      confirm={action === "sleep" ? t("settings.post_sleep") : t("settings.post_shutdown")}
+      keep={t("download.cancel")}
+      onConfirm={() => onConfirm(action)}
+      onKeep={onCancel}
+    />
   );
 }
 

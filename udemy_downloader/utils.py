@@ -361,7 +361,7 @@ def check_for_ffmpeg(ffmpeg: str = "ffmpeg"):
         return False, None
 
 
-def download_aria(url, file_dir, filename, *, aria2c: str = "aria2c"):
+def download_aria(url, file_dir, filename, *, aria2c: str = "aria2c", max_rate: str | None = None):
     """
     Download url to file_dir/filename with aria2c (found at the path aria2c, or on PATH).
 
@@ -393,6 +393,8 @@ def download_aria(url, file_dir, filename, *, aria2c: str = "aria2c"):
         "--max-tries=2",
         "--follow-torrent=false",
     ]
+    if max_rate:
+        args.append(f"--max-overall-download-limit={max_rate}")
     control = current_control()
     with Aria2Watcher(file_dir / (part_path.name + ".aria2"), filename, control.emit):
         ret_code = run_logged(args, "ARIA2", label=filename)

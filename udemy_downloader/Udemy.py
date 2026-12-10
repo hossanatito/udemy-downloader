@@ -291,14 +291,15 @@ class Udemy:
         # the app's basic auth header is replaced by the bearer token (X-Udemy-Authorization) or cookies
         self.session._headers.pop("authorization", None)
 
-    def check_sign_in(self) -> str:
+    def check_sign_in(self, portal_name: str | None = None) -> str:
         """
         The signed in account's name, for the desktop app's sign in screen. Call visit() and update_auth() first.
 
         Raises NotSignedIn if Udemy doesn't know who this is, or another DownloaderError if it can't be asked.
         """
-        parsed = extract_course_name(self.config.course_url) if self.config.course_url else None
-        portal_name = parsed[0] if parsed else "www"
+        if not portal_name:
+            parsed = extract_course_name(self.config.course_url) if self.config.course_url else None
+            portal_name = parsed[0] if parsed else "www"
         return self.api.get_account_name(portal_name)
 
     def get_course_info(self) -> None:
@@ -675,7 +676,7 @@ class Udemy:
                 if clazz == "quiz":
                     ok = self.process_quiz(lecture, chapter_dir) is not False
                 elif clazz == "practice":
-                    ok = self.process_practice(lecture, chapter_dir) is not False
+                    ok = self.process_practice(lecture, chapter_dir, summary=target) is not False
                 else:
                     ok = self.process_role_play(lecture, chapter_dir)
             except Cancelled:
@@ -767,7 +768,8 @@ class Udemy:
         subtitles = parsed_lecture.get("subtitles")
         if self.config.download_captions and subtitles and lecture_extension is None:
             self.logger.info(f"Processing {len(subtitles)} caption(s)...")
-            matching = [s for s in subtitles if s.get("language") == self.lang or self.lang == "all"]
+            wanted_langs = {part.strip() for part in str(self.lang or "").split(",") if part.strip()}
+            matching = [s for s in subtitles if "all" in wanted_langs or s.get("language") in wanted_langs]
             if matching:
                 self.control.emit(Activity(step="captions"))
             for subtitle in matching:
@@ -815,7 +817,10 @@ class Udemy:
                         if is_downloaded(chapter_dir / file_path):
                             self.logger.info("    > Asset '%s' is already downloaded, skipping...", file_path)
                             continue
-                        ret_code = download_aria(download_url, chapter_dir, file_path, aria2c=self.config.aria2c_path)
+                        aria_kwargs = {"aria2c": self.config.aria2c_path}
+                        if self.config.max_download_rate:
+                            aria_kwargs["max_rate"] = self.config.max_download_rate
+                        ret_code = download_aria(download_url, chapter_dir, file_path, **aria_kwargs)
                         self.logger.debug(f"      > Download return code: {ret_code}")
                     except Cancelled:
                         raise
@@ -851,7 +856,7 @@ class Udemy:
             write_normal_quiz(quiz, lecture, chapter_dir, logger=self.logger)
         return True
 
-    def process_practice(self, lecture: dict, chapter_dir: Path) -> bool:
+    def process_practice(self, lecture: dict, chapter_dir: Path, *, summary: dict | None = None) -> bool:
         practice = self.api.get_practice_with_info(self.portal_name, self.course_id, lecture.get("id"))
         lecture_counter = lecture.get("index")
         self.logger.info(f"  > Processing practice {lecture.get('lecture_index')}")
@@ -866,12 +871,15 @@ class Udemy:
             for component in components:
                 asset = component.get("asset")
                 if asset:
-                    self._download_practice_asset(lecture, asset, chapter_dir)
+                    self._download_practice_asset(lecture, asset, chapter_dir, summary=summary)
 
         write_practice(practice, lecture, chapter_dir)
         return True
 
-    def _download_practice_asset(self, lecture: dict, asset: dict, chapter_dir: Path) -> None:
+    def _download_practice_asset(
+        self, lecture: dict, asset: dict, chapter_dir: Path, *, summary: dict | None = None
+    ) -> None:
+        target = self.summary if summary is None else summary
         asset_id = asset.get("id")
         filename = sanitize_filename(asset.get("title") or "")
         try:
@@ -889,13 +897,16 @@ class Udemy:
             if is_downloaded(chapter_dir / filename):
                 self.logger.info(f"    > Practice asset '{filename}' already downloaded")
                 return
-            ret_code = download_aria(download_url, chapter_dir, filename, aria2c=self.config.aria2c_path)
+            aria_kwargs = {"aria2c": self.config.aria2c_path}
+            if self.config.max_download_rate:
+                aria_kwargs["max_rate"] = self.config.max_download_rate
+            ret_code = download_aria(download_url, chapter_dir, filename, **aria_kwargs)
             self.logger.debug(f"      > Download return code: {ret_code}")
         except Cancelled:
             raise
         except Exception:
             self.logger.exception("    > Error downloading practice asset")
-            self.summary["failed"].append(f"{lecture.get('lecture_title')} (practice asset: {filename})")
+            target["failed"].append(f"{lecture.get('lecture_title')} (practice asset: {filename})")
 
     def process_role_play(self, lecture: dict, chapter_dir: Path) -> bool:
         lecture_index = lecture.get("lecture_index")

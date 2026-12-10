@@ -136,10 +136,20 @@ export const course: Course = {
       title: `${number(l + 1)} ${lecture}`,
       kind: "lecture",
       protected: PROTECTED.has(key(INDEXES[c], l + 1)),
+      duration: 240 + ((c * 7 + l * 3) % 6) * 90,
     })),
   })),
   lecture_count: CHAPTERS.reduce((sum, [, lectures]) => sum + lectures.length, 0),
   protected_count: PROTECTED.size,
+  total_duration_seconds: CHAPTERS.reduce(
+    (sum, [, lectures], c) =>
+      sum +
+      lectures.reduce(
+        (acc, _, l) => (PROTECTED.has(key(INDEXES[c], l + 1)) ? acc : acc + 240 + ((c * 7 + l * 3) % 6) * 90),
+        0,
+      ),
+    0,
+  ),
   caption_languages: [
     { code: "en", label: "English" },
     { code: "de", label: "Deutsch" },
@@ -166,6 +176,7 @@ export function createMockBridge(): Bridge {
   let settings: Settings = {
     browser: null,
     cookies_file: null,
+    portal: "www",
     folder: "C:\\Users\\Maren\\Videos",
     quality: "best",
     caption_language: null,
@@ -179,9 +190,15 @@ export function createMockBridge(): Bridge {
     h265_preset: "medium",
     parallel: 4,
     parallel_lectures: 2,
+    speed_limit: "unlimited",
+    post_download_action: "notify",
+    min_free_mb: 500,
     numbering: false,
     keep_vtt: false,
     id_as_course_name: false,
+    player_speed: 1,
+    player_autoplay: true,
+    extra_library_folders: [],
     theme: "system",
   };
   let signInAttempts = 0;
@@ -199,7 +216,7 @@ export function createMockBridge(): Bridge {
       timestamp: "12:00:00",
       level: "INFO",
       logger: "udemy-downloader.gui",
-      message: "YouDemall Offline 1.5.0 started",
+      message: "YouDemall Offline 1.6.0 started",
     },
   ];
   const watchProgress: Record<
@@ -210,6 +227,10 @@ export function createMockBridge(): Bridge {
       positions: Record<string, { position: number; duration: number }>;
       watched: string[];
     }
+  > = {};
+  const notesByCourse: Record<
+    string,
+    Record<string, { id: string; timestamp: number; text: string; created_at: number }[]>
   > = {};
 
   function pushLog(level: string, message: string) {
@@ -441,6 +462,23 @@ export function createMockBridge(): Bridge {
               size_bytes: sizeOf(lec.key),
               captions: [{ lang: "en", label: "EN", path: `${item.folder}\\${lec.title}.en.vtt` }],
             })),
+          resources:
+            idx === 0
+              ? [
+                  {
+                    name: "Watercolour-Supply-Checklist.pdf",
+                    path: `${item.folder}\\Watercolour-Supply-Checklist.pdf`,
+                    size_bytes: 420 * 1024,
+                    ext: ".pdf",
+                  },
+                  {
+                    name: "Paper-Weight-Comparison.png",
+                    path: `${item.folder}\\Paper-Weight-Comparison.png`,
+                    size_bytes: 1280 * 1024,
+                    ext: ".png",
+                  },
+                ]
+              : [],
         })),
         lecture_count: 13,
         watched_count: prog.watched.length,
@@ -457,7 +495,7 @@ export function createMockBridge(): Bridge {
     async get_state(): Promise<AppState> {
       await wait(150);
       return {
-        version: "1.5.0",
+        version: "1.6.0",
         settings,
         browsers: [
           { id: "firefox", name: "Firefox", installed: true, recommended: true },
@@ -544,6 +582,37 @@ export function createMockBridge(): Bridge {
       pushLog("INFO", `Loaded course: ${course.title}`);
       return { ok: true as const, course: { ...course, id: "watercolour-first-wash" } };
     },
+    async list_enrolled_courses() {
+      await wait(400);
+      if (!signedIn) return failure("signed_out", { browser: "your browser" });
+      return {
+        ok: true as const,
+        courses: [
+          {
+            id: "900001",
+            slug: "watercolour-first-wash",
+            title: course.title,
+            url: course.url,
+            image_url: course.image,
+            instructor: "Clara Lindholm",
+            completion_ratio: 42,
+            archived: false,
+            source: "enrolled",
+          },
+          {
+            id: "900002",
+            slug: "sketching-everyday-light",
+            title: "Sketching Everyday Light & Shadow",
+            url: "https://www.udemy.com/course/sketching-everyday-light/",
+            image_url: course.image,
+            instructor: "Tomasz Kowalski",
+            completion_ratio: 100,
+            archived: false,
+            source: "subscription",
+          },
+        ],
+      };
+    },
     async get_course_details() {
       return { ok: true as const, course: { ...course, id: "watercolour-first-wash" } };
     },
@@ -572,10 +641,23 @@ export function createMockBridge(): Bridge {
       cancelled = true;
       paused = false;
     },
+    async cancel_all() {
+      cancelled = true;
+      paused = false;
+      history = history.map((item) => (item.status === "queued" ? { ...item, status: "ready" } : item));
+      send([{ type: "courses_updated", courses: history }]);
+      return { ok: true as const, courses: history };
+    },
+    async move_queued(_course_id, _direction) {
+      return { ok: true as const, queue: history.filter((item) => item.status === "queued").map((i) => i.id) };
+    },
     async is_downloading() {
       return running;
     },
     async open_folder() {},
+    async open_file() {
+      return { ok: true as const };
+    },
     async get_courses() {
       return history;
     },
@@ -585,7 +667,9 @@ export function createMockBridge(): Bridge {
       return { ok: true as const, courses: history };
     },
     async clear_history() {
-      history = history.filter((item) => item.status === "downloading" || item.status === "queued");
+      history = history.filter(
+        (item) => item.status === "downloading" || item.status === "queued" || item.status === "ready",
+      );
       send([{ type: "courses_updated", courses: history }]);
       return { ok: true as const, courses: history };
     },
@@ -617,6 +701,94 @@ export function createMockBridge(): Bridge {
     async get_media_url(path) {
       return { ok: true as const, url: path };
     },
+    async get_transcript() {
+      return {
+        ok: true as const,
+        cues: [
+          { start: 0, end: 4.5, text: "Welcome to Watercolour from the First Wash." },
+          { start: 4.5, end: 11.2, text: "Today we set up our brushes, cold-press paper, and clean water jars." },
+          {
+            start: 11.2,
+            end: 18.6,
+            text: "Keep two jars on your desk: one for rinsing pigment and one for clean washes.",
+          },
+          {
+            start: 18.6,
+            end: 26.0,
+            text: "Tape your 300gsm cotton sheet firmly along all four edges so it stays flat.",
+          },
+          {
+            start: 26.0,
+            end: 34.4,
+            text: "Tilt the drawing board roughly fifteen degrees to let gravity pull the bead down.",
+          },
+        ],
+      };
+    },
+    async search_transcripts(query) {
+      const needle = query.trim().toLowerCase();
+      if (needle.length < 2) return [];
+      const lib = mockLibrary();
+      return lib.flatMap((c) =>
+        c.chapters.flatMap((ch) =>
+          ch.lectures
+            .filter((l) => l.title.toLowerCase().includes(needle))
+            .map((l) => ({
+              course_id: c.id,
+              course_title: c.title,
+              lecture_id: l.id,
+              lecture_title: l.title,
+              chapter_title: ch.title,
+              timestamp: 0,
+              snippet: l.title,
+              match_in: "title" as const,
+            })),
+        ),
+      );
+    },
+    async get_notes(course_id) {
+      return notesByCourse[course_id] ?? {};
+    },
+    async add_note(course_id, lecture_id, timestamp, text) {
+      const note = { id: String(Date.now()), timestamp, text: text.trim(), created_at: Date.now() };
+      const byLec = notesByCourse[course_id] ?? {};
+      byLec[lecture_id] = [...(byLec[lecture_id] ?? []), note];
+      notesByCourse[course_id] = byLec;
+      return { ok: true as const, note, notes: { ...byLec } };
+    },
+    async delete_note(course_id, lecture_id, note_id) {
+      const byLec = notesByCourse[course_id] ?? {};
+      byLec[lecture_id] = (byLec[lecture_id] ?? []).filter((n) => n.id !== note_id);
+      notesByCourse[course_id] = byLec;
+      return { ok: true as const, notes: { ...byLec } };
+    },
+    async export_notes(course_id, course_title) {
+      const markdown = `# ${course_title ?? course_id} - Study Notes\n`;
+      await navigator.clipboard?.writeText(markdown).catch(() => undefined);
+      return { ok: true as const, markdown };
+    },
+    async delete_course_files(course_id) {
+      history = history.map((item) =>
+        item.id === course_id ? { ...item, status: "ready", downloaded: 0, already_present: 0, folder: "" } : item,
+      );
+      send([{ type: "courses_updated", courses: history }]);
+      return { ok: true as const, library: mockLibrary(), courses: history };
+    },
+    async add_library_folder() {
+      const next = [...(settings.extra_library_folders ?? []), "E:\\Archive\\Courses"];
+      settings = { ...settings, extra_library_folders: next };
+      return { settings, library: mockLibrary() };
+    },
+    async remove_library_folder(folder) {
+      settings = {
+        ...settings,
+        extra_library_folders: (settings.extra_library_folders ?? []).filter((f) => f !== folder),
+      };
+      return { settings, library: mockLibrary() };
+    },
+    async export_backup() {
+      return { ok: true as const, path: "C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\backups\\backup.zip" };
+    },
     async get_logs() {
       return logs;
     },
@@ -630,7 +802,7 @@ export function createMockBridge(): Bridge {
     },
     async about(): Promise<About> {
       return {
-        version: "1.5.0",
+        version: "1.6.0",
         log_folder: "C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\logs",
         tools: [
           {
@@ -665,7 +837,7 @@ export function createMockBridge(): Bridge {
     async open_log_folder() {},
     async copy_details() {
       const text =
-        "YouDemall Offline 1.5.0\nLog file: C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\logs\\2026-12-09-10-41-07.log";
+        "YouDemall Offline 1.6.0\nLog file: C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\logs\\2026-12-09-10-41-07.log";
       await navigator.clipboard?.writeText(text).catch(() => undefined);
       return { text };
     },
@@ -674,6 +846,24 @@ export function createMockBridge(): Bridge {
         return { version: "2.0.0", url: "https://github.com/hossanatito/udemy-downloader/releases/latest" };
       }
       return null;
+    },
+    async check_course_updates(course_id) {
+      await wait(350);
+      return {
+        ok: true as const,
+        course_id,
+        new_count: 2,
+        new_keys: [at(1, 4), at(1, 5)],
+        total_lectures: course.lecture_count,
+      };
+    },
+    async install_update(_installer_url, _checksums_url, fallback_url) {
+      await wait(300);
+      if (fallback_url) await this.open_url(fallback_url);
+      return { ok: true as const, launched: false };
+    },
+    async run_post_action() {
+      return { ok: true };
     },
   };
 }
