@@ -31,7 +31,11 @@ export function Done() {
 
   if (!result) return null;
   const failed = result.failed;
-  const showImage = Boolean(course?.image && !imageBroken);
+  const targetId = result.course_id ?? state.download?.courseId ?? course?.id ?? null;
+  const matchedCourse = targetId ? state.courses.find((c) => c.id === targetId) : null;
+  const coverImage = matchedCourse?.image ?? (course?.id === targetId || !targetId ? course?.image : null);
+  const displayTitle = matchedCourse?.title ?? state.download?.courseTitle ?? course?.title;
+  const showImage = Boolean(coverImage && !imageBroken);
 
   async function copyDetails() {
     await bridge.copy_details();
@@ -56,7 +60,6 @@ export function Done() {
       const lib = await bridge.get_library();
       dispatch({ type: "library", library: lib });
     }
-    const targetId = result?.course_id ?? state.download?.courseId ?? course?.id ?? null;
     dispatch({ type: "open_player", courseId: targetId });
   }
 
@@ -94,17 +97,12 @@ export function Done() {
         <div className="card-elevated flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:gap-5">
           {showImage && (
             <div className="aspect-video w-full shrink-0 overflow-hidden rounded-control border border-divider bg-surface sm:w-44">
-              <img
-                src={course!.image!}
-                alt=""
-                onError={() => setImageBroken(true)}
-                className="size-full object-cover"
-              />
+              <img src={coverImage!} alt="" onError={() => setImageBroken(true)} className="size-full object-cover" />
             </div>
           )}
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <Title>{result.cancelled ? t("done.title_stopped") : t("done.title")}</Title>
-            {course?.title && <p className="truncate font-medium text-text">{course.title}</p>}
+            {displayTitle && <p className="truncate font-medium text-text">{displayTitle}</p>}
             {result.cancelled && <p className="text-caption text-muted">{t("done.stopped_help")}</p>}
             <p className="selectable mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted">
               <span className="truncate" title={result.folder}>

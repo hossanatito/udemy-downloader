@@ -6,11 +6,13 @@ and releases page URL so the UI can show the update banner ("A new version is av
 API errors are swallowed and treated as "no update", so offline users or rate-limited runners are never bothered.
 """
 
+import hashlib
 import json
 import logging
 import re
 import urllib.request
 from collections.abc import Callable
+from pathlib import Path
 
 from udemy_downloader.constants import LOGGER_NAME
 
@@ -60,7 +62,7 @@ def check_for_update(
     fetch: Callable[[str, float], dict] = _fetch_latest_json,
     timeout: float = 5.0,
 ) -> dict | None:
-    """Return {'version': '...', 'url': 'https://...'} if a newer GitHub release exists, else None."""
+    """Return update metadata {'version', 'url', 'installer_url', 'checksums_url'} if a newer release exists."""
     try:
         release = fetch(current_version, timeout)
     except Exception:
@@ -74,4 +76,63 @@ def check_for_update(
     url = release.get("html_url")
     if not isinstance(url, str) or not url.startswith("https://github.com/"):
         url = RELEASES_URL
-    return {"version": tag.lstrip("v"), "url": url}
+    installer_url: str | None = None
+    checksums_url: str | None = None
+    for asset in release.get("assets") or []:
+        if not isinstance(asset, dict):
+            continue
+        name = str(asset.get("name") or "")
+        dl = str(asset.get("browser_download_url") or "")
+        if not dl.startswith("https://github.com/"):
+            continue
+        if name.lower().endswith("-setup.exe"):
+            installer_url = dl
+        elif name.upper() == "SHA256SUMS.TXT":
+            checksums_url = dl
+    info: dict[str, str] = {"version": tag.lstrip("v"), "url": url}
+    if installer_url:
+        info["installer_url"] = installer_url
+    if checksums_url:
+        info["checksums_url"] = checksums_url
+    return info
+
+
+def download_and_verify_installer(
+    installer_url: str,
+    dest_dir: Path,
+    *,
+    checksums_url: str | None = None,
+    timeout: float = 60.0,
+) -> Path:
+    """Download a GitHub Release installer and verify its SHA-256 digest when SHA256SUMS.txt is provided."""
+    if not installer_url.startswith("https://github.com/"):
+        raise ValueError("Refusing to download installer from untrusted URL")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    filename = Path(installer_url.split("?", 1)[0]).name or "YouDemall-Offline-setup.exe"
+    target = dest_dir / filename
+    tmp = target.with_suffix(target.suffix + ".part")
+
+    req = urllib.request.Request(installer_url, headers={"User-Agent": "YouDemall-Offline"})
+    hasher = hashlib.sha256()
+    with urllib.request.urlopen(req, timeout=timeout) as resp, tmp.open("wb") as handle:  # noqa: S310
+        while chunk := resp.read(64 * 1024):
+            hasher.update(chunk)
+            handle.write(chunk)
+    actual_sha = hasher.hexdigest().lower()
+
+    if checksums_url and checksums_url.startswith("https://github.com/"):
+        sum_req = urllib.request.Request(checksums_url, headers={"User-Agent": "YouDemall-Offline"})
+        with urllib.request.urlopen(sum_req, timeout=15.0) as resp:  # noqa: S310
+            sums_text = resp.read().decode("utf-8", errors="replace")
+        expected_sha = None
+        for line in sums_text.splitlines():
+            parts = line.strip().split()
+            if len(parts) >= 2 and parts[-1].lstrip("*") == filename:
+                expected_sha = parts[0].lower()
+                break
+        if expected_sha and expected_sha != actual_sha:
+            tmp.unlink(missing_ok=True)
+            raise ValueError(f"Installer checksum mismatch for {filename}")
+
+    tmp.replace(target)
+    return target

@@ -17,12 +17,13 @@ import { retry } from "../state/actions";
 import { useApp } from "../state/context";
 import { finishedCount, type Download as DownloadState, type LectureRow } from "../state/store";
 
-/** "About 24 minutes left", from the pace so far. Nothing until three lectures have an outcome. */
+/** "About 24 minutes left", from the pace so far (excluding paused time). Nothing until three lectures have an outcome. */
 export function timeLeft(download: DownloadState, now: number): string | null {
   const done = finishedCount(download);
   const left = download.lectures.length - done;
   if (done < 3 || left <= 0 || download.paused) return null;
-  const perLecture = (now - download.startedAt) / 1000 / done;
+  const activeMs = Math.max(1000, now - download.startedAt - (download.pausedMs || 0));
+  const perLecture = activeMs / 1000 / done;
   return t("download.time_left", { time: formatDuration(perLecture * left) });
 }
 
@@ -60,6 +61,10 @@ export function Download() {
     return () => clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    setImageBroken(false);
+  }, [download?.courseId]);
+
   const done = download ? finishedCount(download) : 0;
   const total = download?.lectures.length ?? 0;
 
@@ -87,12 +92,21 @@ export function Download() {
   }, [download?.current]);
 
   if (!download) return null;
+  const matchedCourse = download.courseId ? state.courses.find((c) => c.id === download.courseId) : null;
+  const coverImage =
+    matchedCourse?.image ?? (course?.id === download.courseId || !download.courseId ? course?.image : null);
+  const displayTitle = download.courseTitle ?? matchedCourse?.title ?? course?.title;
   const running = download.lectures.find((lecture) => lecture.status === "downloading");
+  const aggregateSpeed = download.lectures.reduce(
+    (sum, lecture) => sum + (lecture.status === "downloading" && lecture.speed ? lecture.speed : 0),
+    0,
+  );
+  const queuedCount = state.courses.filter((c) => c.status === "queued").length;
   const pausing = download.paused && Boolean(running);
   const title = download.paused && !running ? t("download.paused_title") : t("download.title");
   const overall = total ? (100 * done) / total : 0;
   const left = timeLeft(download, now);
-  const showImage = Boolean(course?.image && !imageBroken);
+  const showImage = Boolean(coverImage && !imageBroken);
 
   return (
     <Screen
@@ -111,27 +125,25 @@ export function Download() {
           <div className="flex items-center gap-4">
             {showImage && (
               <div className="hidden aspect-video w-24 shrink-0 overflow-hidden rounded-control border border-divider bg-surface sm:block">
-                <img
-                  src={course!.image!}
-                  alt=""
-                  onError={() => setImageBroken(true)}
-                  className="size-full object-cover"
-                />
+                <img src={coverImage!} alt="" onError={() => setImageBroken(true)} className="size-full object-cover" />
               </div>
             )}
             <div className="min-w-0 flex-1">
               <Title aside={left && <span className="text-caption text-muted tabular-nums">{left}</span>}>
                 {title}
               </Title>
-              {(download.courseTitle ?? course?.title) && (
-                <p className="mt-0.5 truncate text-caption text-muted">{download.courseTitle ?? course?.title}</p>
-              )}
+              {displayTitle && <p className="mt-0.5 truncate text-caption text-muted">{displayTitle}</p>}
             </div>
           </div>
           <ProgressBar value={overall} label={t("download.overall", { done, total })} />
-          <div className="flex justify-between gap-4 text-caption text-muted tabular-nums">
+          <div className="flex flex-wrap justify-between gap-4 text-caption text-muted tabular-nums">
             <span>{t("download.overall", { done, total })}</span>
-            <span className="font-mono">{t("download.size", { size: formatSize(download.runBytes) })}</span>
+            <span className="flex items-center gap-3 font-mono">
+              {aggregateSpeed > 0 && !download.paused && (
+                <span className="text-accent-text">{t("download.speed", { speed: formatSize(aggregateSpeed) })}</span>
+              )}
+              <span>{t("download.size", { size: formatSize(download.runBytes) })}</span>
+            </span>
           </div>
           <p aria-live="polite" className="min-h-6 font-medium text-warning empty:hidden">
             {pausing ? t("download.pausing") : ""}
@@ -154,6 +166,9 @@ export function Download() {
                 {t("download.pause")}
               </Button>
             ))}
+          {!download.error && queuedCount > 0 && bridge.cancel_all && (
+            <Button onClick={() => void bridge.cancel_all?.()}>{t("download.cancel_all")}</Button>
+          )}
           {!download.error && <Button onClick={() => setAskCancel(true)}>{t("download.cancel")}</Button>}
         </>
       }

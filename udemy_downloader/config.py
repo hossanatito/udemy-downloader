@@ -41,6 +41,8 @@ class DownloadConfig:
     ytdlp_path: str = "yt-dlp"
     # report DRM protected lectures as skipped instead of trying them (the desktop app doesn't handle DRM)
     skip_protected: bool = False
+    # optional bandwidth cap passed to aria2c / yt-dlp (e.g. "5M", "2M")
+    max_download_rate: str | None = None
 
 
 @dataclass

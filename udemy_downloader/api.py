@@ -154,6 +154,56 @@ class UdemyAPI:
         url = MY_COURSES_URL.format(portal_name=portal_name)
         return self.get_json(f"{url}&is_archived=true").get("results", [])
 
+    def list_enrolled_courses(self, portal_name: str = "www") -> list[dict]:
+        """Return deduplicated enrolled, subscription, collection, and archived courses for the account."""
+        sources: list[tuple[str, bool, object]] = [
+            ("enrolled", False, self._my_courses),
+            ("subscription", False, self._subscription_course_enrollments),
+            ("collection", False, self._subscribed_collection_courses),
+            ("archived", True, self._archived_courses),
+        ]
+        by_id: dict[str, dict] = {}
+        for source_name, archived, fetcher in sources:
+            try:
+                items = fetcher(portal_name) or []
+            except Exception as error:  # noqa: BLE001 - optional buckets like Personal Plan may 403/404
+                self.logger.debug("Couldn't fetch %s courses: %s", source_name, error)
+                continue
+            for entry in items:
+                if not isinstance(entry, dict):
+                    continue
+                cid = entry.get("id")
+                title = entry.get("title")
+                if not cid or not title:
+                    continue
+                key = str(cid)
+                if key in by_id:
+                    continue
+                published_title = entry.get("published_title") or key
+                raw_url = entry.get("url") or f"/course/{published_title}/"
+                if raw_url.startswith("http://") or raw_url.startswith("https://"):
+                    full_url = raw_url
+                else:
+                    full_url = (
+                        f"https://{portal_name}.udemy.com{raw_url if raw_url.startswith('/') else '/' + raw_url}"
+                    )
+                instructors = entry.get("visible_instructors") or []
+                instructor = ""
+                if isinstance(instructors, list) and instructors and isinstance(instructors[0], dict):
+                    instructor = instructors[0].get("display_name") or instructors[0].get("title") or ""
+                by_id[key] = {
+                    "id": key,
+                    "slug": str(published_title).lower(),
+                    "title": str(title),
+                    "url": full_url,
+                    "image_url": entry.get("image_240x135") or entry.get("image_480x270") or None,
+                    "instructor": str(instructor),
+                    "completion_ratio": int(entry.get("completion_ratio") or 0),
+                    "archived": archived or bool(entry.get("is_archived")),
+                    "source": source_name,
+                }
+        return list(by_id.values())
+
     def _extract_subscription_course_info(self, url: str):
         course_html = self.session._get(url).text
         soup = BeautifulSoup(course_html, "lxml")

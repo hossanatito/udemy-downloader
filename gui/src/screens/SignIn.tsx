@@ -24,7 +24,8 @@ export function SignIn() {
   const browsers = state.app?.browsers ?? [];
   const [choice, setChoice] = useState(() => firstChoice(state.settings?.browser ?? null, browsers));
   const [cookiesFile, setCookiesFile] = useState<string | null>(state.settings?.cookies_file ?? null);
-  const [otherOpen, setOtherOpen] = useState(choice === "file");
+  const [portal, setPortal] = useState<string>(state.settings?.portal ?? "www");
+  const [otherOpen, setOtherOpen] = useState(choice === "file" || (state.settings?.portal ?? "www") !== "www");
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<BridgeError | null>(null);
   const [name, setName] = useState<string | null>(state.signedInAs);
@@ -40,7 +41,7 @@ export function SignIn() {
     setError(null);
     setName(null);
     try {
-      const result = await bridge.check_sign_in(browser, browser === "file" ? file : null);
+      const result = await bridge.check_sign_in(browser, browser === "file" ? file : null, portal);
       if (result.ok) {
         setName(result.name);
         dispatch({ type: "signed_in", name: result.name });
@@ -171,30 +172,49 @@ export function SignIn() {
               />
             </Button>
             {otherOpen && (
-              <div id="other-options" className="card-panel flex flex-col gap-2.5 p-4">
-                <label className="flex cursor-pointer items-center gap-3 font-medium">
+              <div id="other-options" className="card-panel flex flex-col gap-4 p-4">
+                <div className="flex flex-col gap-2">
+                  <label className="flex cursor-pointer items-center gap-3 font-medium">
+                    <input
+                      type="radio"
+                      name="browser"
+                      value="file"
+                      checked={choice === "file"}
+                      disabled={!cookiesFile || checking}
+                      onChange={() => choose("file")}
+                      className="size-5 shrink-0 cursor-pointer appearance-none rounded-full border border-strong bg-bg checked:border-[6px] checked:border-accent disabled:cursor-default disabled:opacity-50"
+                    />
+                    {t("sign_in.cookies_file_label")}
+                  </label>
+                  <p className="pl-8 text-caption text-muted">{t("sign_in.cookies_file_help")}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-3 pl-8">
+                    {cookiesFile && (
+                      <span className="selectable flex min-w-0 items-center gap-2 truncate font-mono text-caption text-text">
+                        <FileTextIcon size={18} aria-hidden className="shrink-0 text-muted" />
+                        <span className="truncate">{cookiesFile}</span>
+                      </span>
+                    )}
+                    <Button onClick={() => void chooseFile()} disabled={checking}>
+                      {t("sign_in.cookies_file_choose")}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5 border-t border-divider pt-3">
+                  <label htmlFor="signin-portal" className="text-caption font-medium text-text">
+                    {t("sign_in.portal_label")}
+                  </label>
                   <input
-                    type="radio"
-                    name="browser"
-                    value="file"
-                    checked={choice === "file"}
-                    disabled={!cookiesFile || checking}
-                    onChange={() => choose("file")}
-                    className="size-5 shrink-0 cursor-pointer appearance-none rounded-full border border-strong bg-bg checked:border-[6px] checked:border-accent disabled:cursor-default disabled:opacity-50"
+                    id="signin-portal"
+                    type="text"
+                    value={portal}
+                    disabled={checking}
+                    onChange={(e) => setPortal(e.target.value)}
+                    placeholder="www"
+                    spellCheck={false}
+                    className="h-9 w-full rounded-control border border-divider bg-bg px-3 font-mono text-caption text-text focus:border-accent"
                   />
-                  {t("sign_in.cookies_file_label")}
-                </label>
-                <p className="pl-8 text-caption text-muted">{t("sign_in.cookies_file_help")}</p>
-                <div className="mt-1 flex flex-wrap items-center gap-3 pl-8">
-                  {cookiesFile && (
-                    <span className="selectable flex min-w-0 items-center gap-2 truncate font-mono text-caption text-text">
-                      <FileTextIcon size={18} aria-hidden className="shrink-0 text-muted" />
-                      <span className="truncate">{cookiesFile}</span>
-                    </span>
-                  )}
-                  <Button onClick={() => void chooseFile()} disabled={checking}>
-                    {t("sign_in.cookies_file_choose")}
-                  </Button>
+                  <p className="text-[12px] text-muted">{t("sign_in.portal_help")}</p>
                 </div>
               </div>
             )}

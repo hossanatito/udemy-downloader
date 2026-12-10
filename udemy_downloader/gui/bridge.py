@@ -19,11 +19,14 @@ import shutil
 import socket
 import threading
 import time
+import zipfile
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
+
+from pathvalidate import sanitize_filename
 
 from udemy_downloader.config import DownloadConfig
 from udemy_downloader.constants import LOGGER_NAME
@@ -35,19 +38,25 @@ from udemy_downloader.gui.browsers import BY_ID, list_browsers
 from udemy_downloader.gui.library import (
     CourseHistoryStore,
     MediaServer,
+    NotesStore,
     WatchProgressStore,
     course_id_for,
+    parse_transcript_cues,
     scan_library,
+    search_library_transcripts,
 )
 from udemy_downloader.gui.messages import error_for, lecture_reason
-from udemy_downloader.gui.settings import SettingsStore, data_dir, system_language
-from udemy_downloader.gui.updates import check_for_update
+from udemy_downloader.gui.notify import perform_power_action, send_notification
+from udemy_downloader.gui.settings import SettingsStore, data_dir, normalize_portal, system_language
+from udemy_downloader.gui.taskbar import TaskbarProgress
+from udemy_downloader.gui.updates import check_for_update, download_and_verify_installer
 from udemy_downloader.parser import extract_subtitles
 from udemy_downloader.Udemy import Udemy
+from udemy_downloader.utils import deEmojify, is_downloaded
 
 logger = logging.getLogger(f"{LOGGER_NAME}.gui")
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 # at most this many batches of events a second reach the page
 EVENTS_PER_SECOND = 10
 LOGS_KEPT = 20
@@ -319,15 +328,19 @@ class Bridge:
         self._log = GuiLog(log_folder or data_dir() / "logs", on_entry=self._on_log_entry)
         self._history = CourseHistoryStore()
         self._progress = WatchProgressStore()
+        self._notes = NotesStore()
         self._media = MediaServer()
+        self._taskbar = TaskbarProgress()
         self._lock = threading.Lock()
         self._load_lock = threading.Lock()
         self._udemy: Udemy | None = None
         self._loaded_udemy: Udemy | None = None
         self._loaded_course: dict | None = None
         self._courses_cache: dict[str, tuple[Udemy, dict]] = {}
+        self._enrolled_cache: list[dict] | None = None
         self._auth_browser: str | None = None
         self._auth_cookies_file: str | None = None
+        self._auth_portal: str = self._store.settings.portal or "www"
         self._account: str | None = None
         self._run: _Run | None = None
         self._queue: deque[_QueuedRun] = deque()
@@ -366,7 +379,7 @@ class Bridge:
     def choose_cookies_file(self) -> str | None:
         return self._ui.choose_file()
 
-    def check_sign_in(self, browser: str, cookies_file: str | None = None) -> dict:
+    def check_sign_in(self, browser: str, cookies_file: str | None = None, portal: str | None = None) -> dict:
         if browser != "file" and browser not in BY_ID:
             return self._fail(ValueError(f"unknown browser {browser!r}"))
         if browser == "file" and not cookies_file:
@@ -374,20 +387,57 @@ class Bridge:
                 "ok": False,
                 "error": {"id": "cookies_file_unreadable", "params": {}, "details": "no file chosen"},
             }
+        active_portal = normalize_portal(portal) if portal is not None else (self._store.settings.portal or "www")
         try:
             udemy = self._new_udemy(browser, cookies_file)
-            udemy.visit("www")
+            udemy.visit(active_portal)
             udemy.update_auth()
-            name = udemy.check_sign_in()
+            name = udemy.check_sign_in(active_portal)
         except Exception as error:
             return self._fail(error, browser=browser)
         with self._lock:
             self._udemy, self._account = udemy, name
             self._auth_browser = browser
             self._auth_cookies_file = cookies_file if browser == "file" else None
-        self._store.update({"browser": browser, "cookies_file": cookies_file if browser == "file" else None})
-        logger.info("Signed in with %s", browser)
+            self._auth_portal = active_portal
+            self._enrolled_cache = None
+        self._store.update(
+            {
+                "browser": browser,
+                "cookies_file": cookies_file if browser == "file" else None,
+                "portal": active_portal,
+            }
+        )
+        logger.info("Signed in with %s (portal: %s)", browser, active_portal)
         return {"ok": True, "name": name}
+
+    def list_enrolled_courses(self, refresh: bool = False) -> dict:
+        """Fetch all enrolled, subscription, collection, and archived Udemy courses for the signed-in account."""
+        with self._lock:
+            if not refresh and self._enrolled_cache is not None:
+                return {"ok": True, "courses": list(self._enrolled_cache)}
+            udemy = self._udemy
+            browser = self._auth_browser
+            cookies_file = self._auth_cookies_file
+            portal = self._auth_portal or self._store.settings.portal or "www"
+        if udemy is None:
+            return {
+                "ok": False,
+                "error": {"id": "signed_out", "params": {"browser": "your browser"}, "details": ""},
+            }
+        try:
+            client = udemy
+            if browser:
+                client = self._new_udemy(browser, cookies_file)
+                client.visit(portal)
+                client.update_auth()
+            items = client.api.list_enrolled_courses(portal)
+        except Exception as error:
+            return self._fail(error, browser=browser, signed_in=True)
+        with self._lock:
+            self._enrolled_cache = list(items)
+        logger.info("Found %d enrolled course(s) on %s.udemy.com", len(items), portal)
+        return {"ok": True, "courses": items}
 
     def _new_udemy(self, browser: str, cookies_file: str | None) -> Udemy:
         config = DownloadConfig(
@@ -418,10 +468,11 @@ class Bridge:
             # Use a fresh Udemy instance if a download is running or self._udemy is already cached for another course.
             with self._lock:
                 udemy_in_use = self._downloading() or any(u is self._udemy for u, _ in self._courses_cache.values())
+                portal = self._auth_portal or self._store.settings.portal or "www"
             if udemy_in_use and self._auth_browser:
                 try:
                     udemy = self._new_udemy(self._auth_browser, self._auth_cookies_file)
-                    udemy.visit("www")
+                    udemy.visit(portal)
                     udemy.update_auth()
                 except Exception as error:
                     return self._fail(error, browser=self._auth_browser, signed_in=True)
@@ -478,8 +529,59 @@ class Bridge:
             return {"ok": False, "error": {"id": "unexpected", "params": {}, "details": "course not found"}}
         return self.load_course(entry["url"])
 
+    def check_course_updates(self, course_id: str) -> dict:
+        """Reload a saved course's curriculum and report how many unprotected lectures aren't yet saved on disk."""
+        entry = self._history.get(course_id)
+        if not entry or not entry.get("url"):
+            return {"ok": False, "error": {"id": "unexpected", "params": {}, "details": "course not found"}}
+        reloaded = self.load_course(entry["url"])
+        if not reloaded.get("ok"):
+            return reloaded
+        with self._lock:
+            cached = self._courses_cache.get(reloaded["course"]["id"])
+        if cached is None:
+            return {"ok": False, "error": {"id": "unexpected", "params": {}, "details": "course cache missing"}}
+        udemy, course_data = cached
+        folder_str = entry.get("folder") or ""
+        course_dir = (
+            Path(folder_str)
+            if folder_str
+            else Path(self._store.settings.to_json()["folder"]) / udemy.course_dir().name
+        )
+        new_keys: list[str] = []
+        for chapter in udemy.parsed_data.get("chapters") or []:
+            chapter_dir = course_dir / str(chapter.get("chapter_title") or "")
+            for lecture in chapter.get("lectures") or []:
+                clazz = lecture.get("_class")
+                if clazz in ("quiz", "practice", "role-play") and not self._store.settings.save_quizzes:
+                    continue
+                asset = ((lecture.get("data") or {}).get("asset")) or {}
+                is_protected = asset.get("stream_urls") is None and bool(asset.get("media_sources"))
+                if is_protected:
+                    continue
+                title = lecture.get("lecture_title") or ""
+                key = lecture_key(chapter.get("chapter_index"), lecture.get("index"))
+                if clazz in ("quiz", "practice", "role-play"):
+                    exists = (chapter_dir / sanitize_filename(f"{title}.html")).is_file()
+                else:
+                    asset_type = (asset.get("asset_type") or asset.get("assetType") or "").lower()
+                    if asset_type == "article":
+                        exists = (chapter_dir / sanitize_filename(f"{title}.html")).is_file()
+                    else:
+                        video_name = deEmojify(sanitize_filename(f"{title}.mp4"))
+                        exists = is_downloaded(chapter_dir / video_name)
+                if not exists:
+                    new_keys.append(key)
+        return {
+            "ok": True,
+            "course_id": reloaded["course"]["id"],
+            "new_count": len(new_keys),
+            "new_keys": new_keys,
+            "total_lectures": course_data["lecture_count"],
+        }
+
     def _course_json(self, udemy: Udemy) -> dict:
-        chapters, languages, protected = [], {}, 0
+        chapters, languages, protected, total_duration = [], {}, 0, 0
         for chapter in udemy.parsed_data.get("chapters") or []:
             lectures = []
             for lecture in chapter.get("lectures") or []:
@@ -487,6 +589,9 @@ class Bridge:
                 # parse_lecture's test: media_sources without stream_urls is the DRM protected kind
                 is_protected = asset.get("stream_urls") is None and bool(asset.get("media_sources"))
                 protected += is_protected
+                duration = int(asset.get("time_estimation") or 0)
+                if not is_protected and duration > 0:
+                    total_duration += duration
                 for track in extract_subtitles(asset.get("captions"), logger=logger):
                     languages.setdefault(track["language"], _caption_label(asset.get("captions"), track["language"]))
                 lectures.append(
@@ -495,6 +600,7 @@ class Bridge:
                         "title": lecture.get("lecture_title"),
                         "kind": lecture.get("_class"),
                         "protected": is_protected,
+                        "duration": duration,
                     }
                 )
             chapters.append(
@@ -516,6 +622,7 @@ class Bridge:
             "chapters": chapters,
             "lecture_count": sum(len(chapter["lectures"]) for chapter in chapters),
             "protected_count": protected,
+            "total_duration_seconds": total_duration,
             "caption_languages": [{"code": code, "label": languages[code]} for code in codes],
             "default_caption_language": default,
         }
@@ -640,6 +747,7 @@ class Bridge:
         config.h265_preset = settings.h265_preset
         config.concurrent_downloads = settings.parallel
         config.parallel_lectures = settings.parallel_lectures
+        config.max_download_rate = None if settings.speed_limit == "unlimited" else settings.speed_limit
         config.use_continuous_lecture_numbers = settings.numbering
         config.keep_vtt = settings.keep_vtt
         config.id_as_course_name = settings.id_as_course_name
@@ -755,6 +863,7 @@ class Bridge:
         control.on_event = lambda event: self._on_event(run, event)
         udemy.control = control
         self._run = run
+        self._taskbar.set_progress(0, max(1, len(lectures)), state="normal")
         run.thread = threading.Thread(target=self._work, args=(run,), name="youdemall-download", daemon=True)
         run.thread.start()
         threading.Thread(target=self._watch_connection, args=(run,), name="youdemall-online", daemon=True).start()
@@ -774,6 +883,7 @@ class Bridge:
         "h265_preset",
         "parallel",
         "parallel_lectures",
+        "speed_limit",
         "numbering",
         "keep_vtt",
         "id_as_course_name",
@@ -823,6 +933,7 @@ class Bridge:
         if run := self._run:
             run.user_paused = True
             run.control.pause()
+            self._taskbar.set_progress(len(run.file_bytes), max(1, len(run.lectures)), state="paused")
             self._pump.put({"type": "paused", "paused": True})
 
     def resume(self) -> None:
@@ -830,6 +941,7 @@ class Bridge:
             run.user_paused = False
             if not run.offline_paused:
                 run.control.resume()
+            self._taskbar.set_progress(len(run.file_bytes), max(1, len(run.lectures)), state="normal")
             self._pump.put({"type": "paused", "paused": False})
 
     def cancel(self) -> None:
@@ -837,6 +949,36 @@ class Bridge:
             run = self._run
         if run:
             run.control.cancel()
+
+    def cancel_all(self) -> dict:
+        """Cancel the active download and return any queued courses to ready state."""
+        cleared_ids: list[str] = []
+        with self._lock:
+            while self._queue:
+                cleared_ids.append(self._queue.popleft().course_id)
+            run = self._run
+        for cid in cleared_ids:
+            self._history.update(cid, status="ready")
+        courses = self._history.list()
+        if cleared_ids:
+            self._pump.put({"type": "courses_updated", "courses": courses})
+        if run:
+            run.control.cancel()
+        return {"ok": True, "courses": courses}
+
+    def move_queued(self, course_id: str, direction: str) -> dict:
+        """Move a queued course up or down in the pending download queue."""
+        with self._lock:
+            items = list(self._queue)
+            idx = next((i for i, item in enumerate(items) if item.course_id == course_id), -1)
+            if idx != -1:
+                if direction == "up" and idx > 0:
+                    items[idx - 1], items[idx] = items[idx], items[idx - 1]
+                elif direction == "down" and idx < len(items) - 1:
+                    items[idx], items[idx + 1] = items[idx + 1], items[idx]
+                self._queue = deque(items)
+            order = [item.course_id for item in self._queue]
+        return {"ok": True, "queue": order}
 
     def is_downloading(self) -> bool:
         return self._downloading()
@@ -906,11 +1048,39 @@ class Bridge:
                         "folder": str(next_item.course_folder),
                     }
                 )
+            elif not summary.get("cancelled") and not run.had_error:
+                post_action = self._store.settings.post_download_action
+                if post_action == "notify":
+                    send_notification(APP_NAME, f"Finished saving {run.course_title or 'your course'}.")
+                elif post_action in ("sleep", "shutdown"):
+                    send_notification(APP_NAME, f"Downloads finished. Preparing to {post_action}...")
+                    self._pump.put({"type": "post_action", "action": post_action})
             self._pump.flush()
 
     def _watch_connection(self, run: _Run) -> None:
-        """While offline, hold the run before its next file (the one downloading may fail: Retry failed gets it)."""
+        """While offline or critically low on disk space, hold the run before its next file."""
+        disk_warned = False
         while not run.finished.wait(self._watch_interval):
+            # Disk safety floor guard
+            min_mb = int(self._store.settings.min_free_mb or 0)
+            if min_mb > 0 and not disk_warned and not run.user_paused:
+                free = self.free_space(str(run.folder)).get("free")
+                if free is not None and free < min_mb * 1024 * 1024:
+                    disk_warned = True
+                    run.user_paused = True
+                    run.control.pause()
+                    logger.warning("Low disk space (%d MB free), pausing download", free // (1024 * 1024))
+                    self._pump.put({"type": "paused", "paused": True})
+                    self._pump.put(
+                        {
+                            "type": "activity",
+                            "key": run.current,
+                            "step": "warning",
+                            "message": f"Paused automatically: less than {min_mb} MB free on this drive.",
+                            "level": "error",
+                        }
+                    )
+
             online = self._online()
             if online == run.online:
                 continue
@@ -967,6 +1137,11 @@ class Bridge:
             if event.result == "failed":
                 with self._lock:
                     run.failed.append({"key": key, "title": event.lecture_title, "reason": reason})
+            self._taskbar.set_progress(
+                min(len(run.lectures), len(run.file_bytes) + 1),
+                max(1, len(run.lectures)),
+                state="paused" if run.user_paused else "normal",
+            )
             self._pump.put({"type": "lecture_finished", "key": key, "result": event.result, "reason": reason})
         elif isinstance(event, RunFinished):
             with self._lock:
@@ -982,6 +1157,7 @@ class Bridge:
                 "run_bytes": total_bytes,
             }
             run.summary = summary
+            self._taskbar.clear()
             self._pump.put({"type": "run_finished", "course_id": run.course_id, **summary})
 
     # --- courses, library, player & logs -----------------------------------------------------------------------
@@ -998,21 +1174,25 @@ class Bridge:
         return {"ok": True, "courses": courses}
 
     def clear_history(self) -> dict:
-        active_ids = set()
+        keep_ids = set()
         with self._lock:
             if self._downloading() and self._run:
-                active_ids.add(self._run.course_id)
+                keep_ids.add(self._run.course_id)
             for item in self._queue:
-                active_ids.add(item.course_id)
+                keep_ids.add(item.course_id)
         for entry in self._history.list():
-            if entry["id"] not in active_ids:
+            if entry["id"] not in keep_ids and entry.get("status") not in ("downloading", "queued", "ready"):
                 self._history.remove(entry["id"])
         courses = self._history.list()
         self._pump.put({"type": "courses_updated", "courses": courses})
         return {"ok": True, "courses": courses}
 
     def _allowed_media_roots(self) -> list[Path]:
-        roots: list[Path] = [Path(self._store.settings.to_json()["folder"])]
+        settings_json = self._store.settings.to_json()
+        roots: list[Path] = [Path(settings_json["folder"])]
+        for extra in settings_json.get("extra_library_folders") or []:
+            if extra:
+                roots.append(Path(extra))
         for entry in self._history.list():
             folder = entry.get("folder")
             if folder:
@@ -1042,6 +1222,118 @@ class Bridge:
         if not self._media._is_allowed(target):
             return {"ok": False, "error": {"id": "unexpected", "params": {}, "details": "file not in library"}}
         return {"ok": True, "url": self._media.url_for(target)}
+
+    def open_file(self, path: str) -> dict:
+        """Open a downloaded video, article, or resource file with the OS default application."""
+        roots = self._allowed_media_roots()
+        self._media.set_roots(roots)
+        target = Path(path)
+        if not self._media._is_allowed(target):
+            return {"ok": False, "error": {"id": "unexpected", "params": {}, "details": "file not in library"}}
+        self._ui.open_path(str(target))
+        return {"ok": True}
+
+    def get_transcript(self, path: str) -> dict:
+        """Parse a downloaded .vtt or .srt caption file into timestamped cues."""
+        roots = self._allowed_media_roots()
+        self._media.set_roots(roots)
+        target = Path(path)
+        if not self._media._is_allowed(target):
+            return {"ok": False, "error": {"id": "unexpected", "params": {}, "details": "file not in library"}}
+        return {"ok": True, "cues": parse_transcript_cues(target)}
+
+    def search_transcripts(self, query: str) -> list[dict]:
+        """Full-text search across lecture titles and caption transcripts in the offline library."""
+        return search_library_transcripts(self.get_library(), query)
+
+    def get_notes(self, course_id: str) -> dict[str, list[dict]]:
+        return self._notes.get_course_notes(course_id)
+
+    def add_note(self, course_id: str, lecture_id: str, timestamp: float, text: str) -> dict:
+        if not (text or "").strip():
+            return {"ok": False, "error": {"id": "unexpected", "params": {}, "details": "empty note"}}
+        note = self._notes.add_note(course_id, lecture_id, timestamp, text)
+        return {"ok": True, "note": note, "notes": self._notes.get_course_notes(course_id)}
+
+    def delete_note(self, course_id: str, lecture_id: str, note_id: str) -> dict:
+        self._notes.delete_note(course_id, lecture_id, note_id)
+        return {"ok": True, "notes": self._notes.get_course_notes(course_id)}
+
+    def export_notes(self, course_id: str, course_title: str = "") -> dict:
+        title = course_title or (self._history.get(course_id) or {}).get("title") or course_id
+        markdown = self._notes.export_markdown(course_id, title)
+        self._ui.copy(markdown)
+        return {"ok": True, "markdown": markdown}
+
+    def delete_course_files(self, course_id: str) -> dict:
+        """Safely delete a downloaded course folder from disk (must be a child folder inside an allowed root)."""
+        library = self.get_library()
+        course = next((item for item in library if item["id"] == course_id), None)
+        if course is None:
+            return {
+                "ok": False,
+                "error": {"id": "unexpected", "params": {}, "details": "course not found in library"},
+            }
+        target = Path(course["folder"]).resolve()
+        # Only allow deleting a folder that is strictly inside a configured download/library root (never a root itself).
+        settings_json = self._store.settings.to_json()
+        scan_roots = [Path(settings_json["folder"]).resolve()]
+        for extra in settings_json.get("extra_library_folders") or []:
+            try:
+                scan_roots.append(Path(extra).resolve())
+            except OSError:
+                continue
+        allowed = any(target != root and root in target.parents for root in scan_roots)
+        if not allowed:
+            return {
+                "ok": False,
+                "error": {"id": "folder_not_writable", "params": {"folder": str(target)}, "details": "outside root"},
+            }
+        try:
+            shutil.rmtree(target)
+        except OSError as error:
+            return self._fail(error, folder=target)
+        self._history.update(course_id, status="ready", downloaded=0, already_present=0, run_bytes=0, folder="")
+        courses = self._history.list()
+        self._pump.put({"type": "courses_updated", "courses": courses})
+        return {"ok": True, "library": self.get_library(), "courses": courses}
+
+    def add_library_folder(self) -> dict | None:
+        folder = self._ui.choose_folder(self._store.settings.to_json()["folder"])
+        if not folder:
+            return None
+        current = list(self._store.settings.extra_library_folders)
+        if folder not in current and folder != self._store.settings.to_json()["folder"]:
+            current.append(folder)
+            self._store.update({"extra_library_folders": current})
+        return {"settings": self._store.settings.to_json(), "library": self.get_library()}
+
+    def remove_library_folder(self, folder: str) -> dict:
+        current = [f for f in self._store.settings.extra_library_folders if f != folder]
+        self._store.update({"extra_library_folders": current})
+        return {"settings": self._store.settings.to_json(), "library": self.get_library()}
+
+    def export_backup(self) -> dict:
+        """Create a portable backup ZIP of settings, course history, watch progress, and study notes."""
+        backup_dir = data_dir() / "backups"
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        archive = backup_dir / f"youdemall-backup-{time.strftime('%Y-%m-%d-%H%M%S')}.zip"
+        candidates = [
+            ("settings.json", self._store.path),
+            ("courses.json", self._history.path),
+            ("watch_progress.json", self._progress.path),
+            ("notes.json", self._notes.path),
+        ]
+        try:
+            with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for arcname, src in candidates:
+                    if src.is_file():
+                        zf.write(src, arcname=arcname)
+        except OSError as error:
+            return self._fail(error, folder=backup_dir)
+        self._ui.open_path(str(backup_dir))
+        logger.info("Exported backup to %s", archive)
+        return {"ok": True, "path": str(archive)}
 
     def get_logs(self) -> list[dict]:
         return self._log.entries()
@@ -1083,6 +1375,36 @@ class Bridge:
     def check_update(self) -> dict | None:
         return self._update_checker(VERSION)
 
+    def install_update(
+        self,
+        installer_url: str | None = None,
+        checksums_url: str | None = None,
+        fallback_url: str | None = None,
+    ) -> dict:
+        """Download and verify a Windows installer from GitHub Releases and launch it, or open the release page."""
+        if os.name != "nt" or not installer_url:
+            if fallback_url and fallback_url.startswith("https://"):
+                self._ui.open_url(fallback_url)
+            return {"ok": True, "launched": False}
+        try:
+            installer = download_and_verify_installer(
+                installer_url,
+                data_dir() / "updates",
+                checksums_url=checksums_url,
+            )
+            self._ui.open_path(str(installer))
+            logger.info("Launched verified update installer: %s", installer)
+            return {"ok": True, "launched": True, "path": str(installer)}
+        except Exception as error:
+            logger.warning("In-app update download failed, falling back to browser: %s", error)
+            if fallback_url and fallback_url.startswith("https://"):
+                self._ui.open_url(fallback_url)
+            return self._fail(error)
+
+    def run_post_action(self, action: str) -> dict:
+        """Execute a confirmed post-download power action ('sleep' or 'shutdown')."""
+        return {"ok": perform_power_action(action)}
+
     # --- helpers -----------------------------------------------------------------------------------------------
 
     def _fail(self, error: BaseException, **context) -> dict:
@@ -1098,8 +1420,12 @@ class Bridge:
         self._ui.send(events)
 
     def _close(self) -> None:
-        if run := self._run:
+        with self._lock:
+            self._queue.clear()
+            run = self._run
+        if run:
             run.control.cancel()
+        self._taskbar.clear()
         self._media.stop()
         self._log.close()
 

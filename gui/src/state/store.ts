@@ -59,9 +59,17 @@ export type Download = {
   current: string | null;
   runBytes: number;
   paused: boolean;
+  pausedAt: number | null;
+  pausedMs: number;
   error: BridgeError | null;
   notices: DownloadNotice[];
   startedAt: number;
+};
+
+export type PlayerJump = {
+  lectureId: string;
+  timestamp: number;
+  nonce: number;
 };
 
 export type State = {
@@ -75,6 +83,10 @@ export type State = {
   courses: CourseHistory[];
   library: LibraryCourse[];
   playerCourseId: string | null;
+  playerJump: PlayerJump | null;
+  paletteOpen: boolean;
+  shortcutsOpen: boolean;
+  pendingPostAction: "sleep" | "shutdown" | null;
   logs: LogEntry[];
   download: Download | null;
   result: RunFinished | null;
@@ -94,6 +106,10 @@ export const initialState: State = {
   courses: [],
   library: [],
   playerCourseId: null,
+  playerJump: null,
+  paletteOpen: false,
+  shortcutsOpen: false,
+  pendingPostAction: null,
   logs: [],
   download: null,
   result: null,
@@ -113,7 +129,10 @@ export type Action =
   | { type: "course"; course: Course | null }
   | { type: "courses"; courses: CourseHistory[] }
   | { type: "library"; library: LibraryCourse[] }
-  | { type: "open_player"; courseId: string | null }
+  | { type: "open_player"; courseId: string | null; lectureId?: string; timestamp?: number }
+  | { type: "palette"; open: boolean }
+  | { type: "shortcuts"; open: boolean }
+  | { type: "post_action"; action: "sleep" | "shutdown" | null }
   | { type: "logs"; logs: LogEntry[] }
   | { type: "clear_logs" }
   | {
@@ -175,6 +194,8 @@ function makeDownload(
     current: null,
     runBytes: 0,
     paused: false,
+    pausedAt: null,
+    pausedMs: 0,
     error: null,
     notices: [],
     startedAt: at,
@@ -184,6 +205,7 @@ function makeDownload(
 function applyEvent(state: State, event: BridgeEvent): State {
   if (event.type === "connection") return { ...state, online: event.online };
   if (event.type === "courses_updated") return { ...state, courses: event.courses };
+  if (event.type === "post_action") return { ...state, pendingPostAction: event.action };
   if (event.type === "log") {
     const logs = [...state.logs, event.entry].slice(-500);
     return { ...state, logs };
@@ -260,8 +282,20 @@ function applyEvent(state: State, event: BridgeEvent): State {
     }
     case "run_error":
       return { ...state, download: { ...download, error: event.error, current: null } };
-    case "paused":
-      return { ...state, download: { ...download, paused: event.paused } };
+    case "paused": {
+      const now = Date.now();
+      if (event.paused) {
+        return {
+          ...state,
+          download: { ...download, paused: true, pausedAt: download.pausedAt ?? now },
+        };
+      }
+      const extraPaused = download.pausedAt != null ? Math.max(0, now - download.pausedAt) : 0;
+      return {
+        ...state,
+        download: { ...download, paused: false, pausedAt: null, pausedMs: download.pausedMs + extraPaused },
+      };
+    }
   }
 }
 
@@ -302,7 +336,22 @@ export function reduce(state: State, action: Action): State {
     case "library":
       return { ...state, library: action.library };
     case "open_player":
-      return { ...state, tab: "library", view: "steps", playerCourseId: action.courseId };
+      return {
+        ...state,
+        tab: "library",
+        view: "steps",
+        playerCourseId: action.courseId,
+        playerJump:
+          action.courseId && action.lectureId
+            ? { lectureId: action.lectureId, timestamp: action.timestamp ?? 0, nonce: Date.now() }
+            : null,
+      };
+    case "palette":
+      return { ...state, paletteOpen: action.open };
+    case "shortcuts":
+      return { ...state, shortcutsOpen: action.open };
+    case "post_action":
+      return { ...state, pendingPostAction: action.action };
     case "logs":
       return { ...state, logs: action.logs };
     case "clear_logs":

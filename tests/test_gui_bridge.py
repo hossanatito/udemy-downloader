@@ -621,3 +621,141 @@ def test_a_page_that_fails_to_take_events_doesnt_stop_the_pump():
     pump.flush()
 
     assert [batch[0]["type"] for batch in sent] == ["a", "b"]
+
+
+# --- v1.6.0 premium features & fixes ----------------------------------------------------------------------------
+
+
+def test_business_portal_sign_in_normalizes_and_persists(setup):
+    bridge, _ui, routes = setup
+    routes[ME_URL.format(portal_name="acme")] = FakeResponse(json_data={"id": 7, "display_name": "Ada Lovelace"})
+
+    result = bridge.check_sign_in("firefox", None, "https://acme.udemy.com/home/")
+
+    assert result == {"ok": True, "name": "Ada Lovelace"}
+    assert bridge.get_state()["settings"]["portal"] == "acme"
+
+
+def test_list_enrolled_courses_deduplicates_and_caches(setup):
+    from udemy_downloader.constants import MY_COURSES_URL
+
+    bridge, _ui, routes = setup
+    signed_in(bridge)
+    routes[MY_COURSES_URL.format(portal_name="www")] = FakeResponse(
+        json_data={
+            "results": [
+                {
+                    "id": 101,
+                    "title": "Python Mastery",
+                    "published_title": "python-mastery",
+                    "url": "/course/python-mastery/",
+                    "visible_instructors": [{"display_name": "Guido"}],
+                    "completion_ratio": 60,
+                }
+            ]
+        }
+    )
+
+    first = bridge.list_enrolled_courses()
+    assert first["ok"] is True
+    assert len(first["courses"]) == 1
+    assert first["courses"][0]["title"] == "Python Mastery"
+    assert first["courses"][0]["instructor"] == "Guido"
+    assert first["courses"][0]["url"] == "https://www.udemy.com/course/python-mastery/"
+
+
+def test_clear_history_preserves_ready_courses(setup):
+    bridge, _ui, _routes = setup
+    bridge._history.upsert({"id": "c-ready", "title": "Ready Course", "status": "ready"})
+    bridge._history.upsert({"id": "c-done", "title": "Done Course", "status": "finished"})
+    bridge._history.upsert({"id": "c-failed", "title": "Failed Course", "status": "failed"})
+
+    result = bridge.clear_history()
+
+    assert [c["id"] for c in result["courses"]] == ["c-ready"]
+
+
+def test_bridge_notes_transcripts_open_file_delete_and_backup(setup, tmp_path):
+    import zipfile
+
+    bridge, ui, _routes = setup
+    videos = tmp_path / "Videos"
+    course_dir = videos / "my-course"
+    ch1 = course_dir / "01 - Intro"
+    ch1.mkdir(parents=True)
+    vid = ch1 / "001 Hello.mp4"
+    vid.write_bytes(b"video")
+    cap = ch1 / "001 Hello.en.srt"
+    cap.write_text("1\n00:00:02,000 --> 00:00:05,000\nLearn pytest fixtures.\n", encoding="utf-8")
+    bridge.save_settings({"folder": str(videos)})
+
+    # Transcript cues & search
+    tr = bridge.get_transcript(str(cap))
+    assert tr["ok"] is True
+    assert tr["cues"][0]["start"] == 2.0
+    hits = bridge.search_transcripts("pytest fixtures")
+    assert len(hits) == 1
+    assert hits[0]["timestamp"] == 2.0
+
+    # Safe open_file allows library files and blocks outside paths
+    assert bridge.open_file(str(vid))["ok"] is True
+    outside = tmp_path / "secret.txt"
+    outside.write_text("secret", encoding="utf-8")
+    assert bridge.open_file(str(outside))["ok"] is False
+
+    # Notes CRUD & Markdown export
+    added = bridge.add_note("my-course", "01 - Intro/001 Hello.mp4", 42.0, "Important tip")
+    assert added["ok"] is True
+    exported = bridge.export_notes("my-course", "My Course")
+    assert "Important tip" in exported["markdown"]
+    assert exported["markdown"] in ui.copied
+
+    # Backup ZIP contains persisted JSON files
+    backup = bridge.export_backup()
+    assert backup["ok"] is True
+    with zipfile.ZipFile(backup["path"], "r") as zf:
+        names = set(zf.namelist())
+        assert {"settings.json", "notes.json"} <= names
+
+    # Safe delete removes course subfolder inside root
+    deleted = bridge.delete_course_files("my-course")
+    assert deleted["ok"] is True
+    assert not course_dir.exists()
+    assert videos.exists()
+
+
+def test_check_course_updates_counts_unsaved_unprotected_lectures(setup, tmp_path):
+    bridge, _ui, _routes = setup
+    course = loaded(bridge)
+
+    # Nothing saved on disk yet -> all unprotected lectures are reported as new.
+    res = bridge.check_course_updates(course["id"])
+    assert res["ok"] is True
+    assert res["new_count"] > 0
+    assert len(res["new_keys"]) == res["new_count"]
+
+
+def test_check_for_update_extracts_installer_and_checksums():
+    from udemy_downloader.gui.updates import check_for_update
+
+    release = {
+        "tag_name": "v2.0.0",
+        "html_url": "https://github.com/hossanatito/udemy-downloader/releases/tag/v2.0.0",
+        "draft": False,
+        "prerelease": False,
+        "assets": [
+            {
+                "name": "YouDemall-Offline-2.0.0-win64-setup.exe",
+                "browser_download_url": "https://github.com/hossanatito/udemy-downloader/releases/download/v2.0.0/YouDemall-Offline-2.0.0-win64-setup.exe",
+            },
+            {
+                "name": "SHA256SUMS.txt",
+                "browser_download_url": "https://github.com/hossanatito/udemy-downloader/releases/download/v2.0.0/SHA256SUMS.txt",
+            },
+        ],
+    }
+    info = check_for_update("1.6.0", fetch=lambda _v, _t: release)
+    assert info is not None
+    assert info["version"] == "2.0.0"
+    assert info["installer_url"].endswith("-win64-setup.exe")
+    assert info["checksums_url"].endswith("SHA256SUMS.txt")

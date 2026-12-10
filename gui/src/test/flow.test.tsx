@@ -198,4 +198,34 @@ describe("the app", () => {
       delete window.pywebview;
     }
   });
+
+  it("opens My courses browser, Command Palette (Ctrl+K), and Offline Learning Studio notes", async () => {
+    open();
+    await signIn();
+
+    // Open "My courses" enrolled courses modal
+    fireEvent.click(screen.getByRole("button", { name: "My courses" }));
+    const enrolledDialog = await screen.findByRole("dialog", { name: "Your Udemy courses" }, LONG);
+    await within(enrolledDialog).findByText("Watercolour from the First Wash", undefined, LONG);
+    fireEvent.click(within(enrolledDialog).getByRole("checkbox", { name: "Watercolour from the First Wash" }));
+    fireEvent.click(within(enrolledDialog).getByRole("button", { name: "Add selected" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Your Udemy courses" })).toBeNull(), LONG);
+
+    // Open Command Palette via Ctrl+K and jump to Settings
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const palette = await screen.findByRole("dialog", { name: "Quick search" });
+    fireEvent.change(within(palette).getByPlaceholderText("Jump to a course, tab, or action..."), {
+      target: { value: "Settings" },
+    });
+    fireEvent.click(within(palette).getByRole("button", { name: /Settings/ }));
+    await screen.findByRole("heading", { name: "Settings", level: 1 });
+    expect(screen.getByLabelText("Speed limit")).toBeTruthy();
+    expect(screen.getByLabelText("When queue finishes")).toBeTruthy();
+
+    // Open Keyboard shortcuts modal via ?
+    fireEvent.keyDown(window, { key: "?" });
+    expect(await screen.findByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull());
+  });
 });

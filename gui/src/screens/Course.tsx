@@ -1,4 +1,7 @@
 import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ArrowsClockwiseIcon,
   BookOpenIcon as BookOpen,
   CaretDownIcon,
   CheckCircleIcon as CheckCircle2,
@@ -7,9 +10,11 @@ import {
   FolderIcon,
   FolderOpenIcon as FolderOpen,
   LinkIcon,
+  ListPlusIcon,
   LockIcon,
   MagnifyingGlassIcon as Search,
   PlayIcon as Play,
+  SquaresFourIcon,
   TrashIcon as Trash2,
   XIcon as X,
 } from "@phosphor-icons/react";
@@ -22,6 +27,7 @@ import type {
   Quality,
   Settings,
 } from "../bridge/types";
+import { EnrolledCoursesModal } from "../components/EnrolledCoursesModal";
 import { Button, Checkbox, Dialog, ErrorMessage, Field, Select, Skeleton, Title } from "../components/ui";
 import { errorText, t } from "../copy";
 import { formatSize, isCourseLink, languageName } from "../format";
@@ -32,22 +38,49 @@ import { finishedCount } from "../state/store";
 export const MANY_LECTURES = 100;
 const QUALITIES: Quality[] = ["best", "1080", "720", "480"];
 const PARALLEL = Array.from({ length: 10 }, (_, index) => String(index + 1));
+const BYTES_PER_SECOND: Record<Quality, number> = {
+  best: 260_000,
+  "1080": 240_000,
+  "720": 140_000,
+  "480": 75_000,
+};
+
+export function estimateDownloadBytes(course: CourseData, options: DownloadOptions): number | null {
+  if (!options.save_videos) return null;
+  const chapters = new Set(options.chapters ?? course.chapters.map((c) => c.index));
+  const lectures = options.lectures ? new Set(options.lectures) : null;
+  let seconds = 0;
+  for (const ch of course.chapters) {
+    if (!chapters.has(ch.index)) continue;
+    for (const lec of ch.lectures) {
+      if (lec.protected) continue;
+      if (lectures && !lectures.has(lec.key)) continue;
+      seconds += lec.duration || 0;
+    }
+  }
+  if (seconds <= 0) return null;
+  const factor = options.h265 ? 0.55 : 1;
+  return Math.round(seconds * (BYTES_PER_SECOND[options.quality] ?? BYTES_PER_SECOND.best) * factor);
+}
 
 type FilterMode = "all" | "downloading" | "finished" | "failed";
 type SortMode = "newest" | "oldest" | "title";
 
 export function optionsFor(course: CourseData, settings: Settings): DownloadOptions {
   const codes = course.caption_languages.map((language) => language.code);
+  const chosenLang =
+    settings.caption_language === "all"
+      ? "all"
+      : settings.caption_language && codes.includes(settings.caption_language)
+        ? settings.caption_language
+        : (course.default_caption_language ?? codes[0] ?? null);
   return {
     course_id: course.id,
     chapters: course.chapters.map((chapter) => chapter.index),
     lectures: course.chapters.flatMap((chapter) => chapter.lectures.map((lecture) => lecture.key)),
     folder: settings.folder,
     quality: settings.quality,
-    caption_language:
-      settings.caption_language && codes.includes(settings.caption_language)
-        ? settings.caption_language
-        : (course.default_caption_language ?? codes[0] ?? null),
+    caption_language: chosenLang,
     save_videos: settings.save_videos,
     save_captions: settings.save_captions,
     save_files: settings.save_files,
@@ -58,6 +91,7 @@ export function optionsFor(course: CourseData, settings: Settings): DownloadOpti
     h265_preset: settings.h265_preset,
     parallel: settings.parallel,
     parallel_lectures: settings.parallel_lectures,
+    speed_limit: settings.speed_limit,
     numbering: settings.numbering,
     keep_vtt: settings.keep_vtt,
     id_as_course_name: settings.id_as_course_name,
@@ -87,6 +121,12 @@ export function Course() {
   const [sort, setSort] = useState<SortMode>("newest");
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [busyCourseId, setBusyCourseId] = useState<string | null>(null);
+  const [updatesByCourse, setUpdatesByCourse] = useState<Record<string, { newCount: number; newKeys: string[] }>>({});
+  const [enrolledOpen, setEnrolledOpen] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchText, setBatchText] = useState("");
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [askClear, setAskClear] = useState(false);
   const loadedUrl = useRef(course?.url ?? "");
 
   async function load(link: string) {
@@ -166,6 +206,7 @@ export function Course() {
         h265_preset: state.settings.h265_preset,
         parallel: state.settings.parallel,
         parallel_lectures: state.settings.parallel_lectures,
+        speed_limit: state.settings.speed_limit,
         numbering: state.settings.numbering,
         keep_vtt: state.settings.keep_vtt,
         id_as_course_name: state.settings.id_as_course_name,
@@ -192,7 +233,37 @@ export function Course() {
     }
   }
 
+  async function importUrls(urls: string[], startDownload: boolean) {
+    const valid = urls.map((u) => u.trim()).filter((u) => isCourseLink(u));
+    for (const link of valid) {
+      const res = await bridge.load_course(link);
+      if (res.ok && startDownload && res.course.id) {
+        await quickDownloadCourse(res.course.id, res.course.title, true);
+      } else if (!res.ok) {
+        setError(res.error);
+        break;
+      }
+    }
+  }
+
+  async function submitBatch() {
+    const lines = batchText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (!lines.length) return;
+    setBatchBusy(true);
+    try {
+      await importUrls(lines, false);
+      setBatchText("");
+      setBatchOpen(false);
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
   const readyCourses = useMemo(() => state.courses.filter((c) => c.status === "ready"), [state.courses]);
+  const queuedIds = useMemo(() => state.courses.filter((c) => c.status === "queued").map((c) => c.id), [state.courses]);
 
   async function downloadAllReady() {
     for (const [idx, item] of readyCourses.entries()) {
@@ -241,9 +312,21 @@ export function Course() {
     <main aria-label={t("dash.title")} className="scroll-region flex-1 overflow-y-auto px-6 py-7 sm:px-9">
       <div className="screen-enter mx-auto flex w-full max-w-[1040px] flex-col gap-6">
         {/* Header */}
-        <header className="flex flex-col gap-1">
-          <Title>{t("dash.title")}</Title>
-          <p className="text-caption text-muted">{t("dash.subtitle")}</p>
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <Title>{t("dash.title")}</Title>
+            <p className="text-caption text-muted">{t("dash.subtitle")}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {bridge.list_enrolled_courses && (
+              <Button variant="secondary" icon={SquaresFourIcon} onClick={() => setEnrolledOpen(true)}>
+                {t("dash.browse_enrolled")}
+              </Button>
+            )}
+            <Button variant="secondary" icon={ListPlusIcon} onClick={() => setBatchOpen(true)}>
+              {t("dash.batch_import")}
+            </Button>
+          </div>
         </header>
 
         {/* Quick-add URL bar */}
@@ -412,7 +495,7 @@ export function Course() {
               {hasClearable && bridge.clear_history && (
                 <button
                   type="button"
-                  onClick={() => void bridge.clear_history?.()}
+                  onClick={() => setAskClear(true)}
                   className="h-9 cursor-pointer rounded-control border border-divider px-3 text-[13px] font-medium text-muted transition-colors hover:border-strong hover:text-text"
                 >
                   {t("dash.clear_history")}
@@ -432,6 +515,7 @@ export function Course() {
                   !isActive &&
                   item.url !== course?.url &&
                   (item.status === "ready" || item.status === "stopped" || item.status === "failed");
+                const showQueueMove = item.status === "queued" && queuedIds.length > 1 && Boolean(bridge.move_queued);
 
                 return (
                   <li key={item.id} className="card-elevated flex flex-col gap-4 p-4 sm:flex-row sm:items-center">
@@ -485,6 +569,28 @@ export function Course() {
                           {t("dash.details")}
                         </Button>
                       )}
+                      {showQueueMove && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => void bridge.move_queued?.(item.id, "up")}
+                            aria-label={t("dash.move_up")}
+                            title={t("dash.move_up")}
+                            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-control border border-divider text-muted hover:border-strong hover:text-text"
+                          >
+                            <ArrowUpIcon size={15} aria-hidden />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void bridge.move_queued?.(item.id, "down")}
+                            aria-label={t("dash.move_down")}
+                            title={t("dash.move_down")}
+                            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-control border border-divider text-muted hover:border-strong hover:text-text"
+                          >
+                            <ArrowDownIcon size={15} aria-hidden />
+                          </button>
+                        </div>
+                      )}
                       {canStart && (
                         <>
                           <Button
@@ -505,10 +611,54 @@ export function Course() {
                         </>
                       )}
                       {!isActive && (item.status === "finished" || item.downloaded > 0) && (
-                        <Button variant="primary" onClick={() => void openInPlayer(item.id)}>
-                          <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                          {t("dash.watch")}
-                        </Button>
+                        <>
+                          {bridge.check_course_updates &&
+                            (updatesByCourse[item.id] ? (
+                              updatesByCourse[item.id].newCount > 0 ? (
+                                <Button
+                                  variant="secondary"
+                                  disabled={busyCourseId === item.id}
+                                  title={t("dash.new_lectures", { count: updatesByCourse[item.id].newCount })}
+                                  onClick={() => void quickDownloadCourse(item.id, item.title)}
+                                >
+                                  <DownloadSimpleIcon size={15} aria-hidden />
+                                  {t("dash.download_new")} ({updatesByCourse[item.id].newCount})
+                                </Button>
+                              ) : (
+                                <span className="px-2 text-[12px] font-medium text-accent-text">
+                                  {t("dash.up_to_date")}
+                                </span>
+                              )
+                            ) : (
+                              <Button
+                                variant="secondary"
+                                disabled={busyCourseId === item.id}
+                                onClick={async () => {
+                                  setBusyCourseId(item.id);
+                                  try {
+                                    const res = await bridge.check_course_updates?.(item.id);
+                                    if (res && res.ok) {
+                                      setUpdatesByCourse((prev) => ({
+                                        ...prev,
+                                        [item.id]: { newCount: res.new_count, newKeys: res.new_keys },
+                                      }));
+                                    } else if (res && !res.ok) {
+                                      setError(res.error);
+                                    }
+                                  } finally {
+                                    setBusyCourseId(null);
+                                  }
+                                }}
+                              >
+                                <ArrowsClockwiseIcon size={15} aria-hidden />
+                                {t("dash.check_updates")}
+                              </Button>
+                            ))}
+                          <Button variant="primary" onClick={() => void openInPlayer(item.id)}>
+                            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                            {t("dash.watch")}
+                          </Button>
+                        </>
                       )}
                       {item.folder && (
                         <Button
@@ -546,6 +696,65 @@ export function Course() {
           </div>
         )}
       </div>
+
+      <EnrolledCoursesModal open={enrolledOpen} onClose={() => setEnrolledOpen(false)} onImport={importUrls} />
+
+      {batchOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("dash.batch_title")}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !batchBusy) setBatchOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+        >
+          <div className="card-elevated flex w-full max-w-[540px] flex-col gap-4 p-6 shadow-xl">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-[17px] font-semibold text-text">{t("dash.batch_title")}</h2>
+              <button
+                type="button"
+                disabled={batchBusy}
+                onClick={() => setBatchOpen(false)}
+                aria-label="Close"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-control text-muted hover:text-text"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <textarea
+              rows={6}
+              value={batchText}
+              disabled={batchBusy}
+              onChange={(e) => setBatchText(e.target.value)}
+              placeholder={t("dash.batch_placeholder")}
+              aria-label={t("dash.batch_placeholder")}
+              className="w-full rounded-control border border-divider bg-surface p-3 font-mono text-caption text-text placeholder:text-muted/70 focus:border-accent"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="secondary" disabled={batchBusy} onClick={() => setBatchOpen(false)}>
+                {t("dialog.many_back")}
+              </Button>
+              <Button variant="primary" disabled={batchBusy || !batchText.trim()} onClick={() => void submitBatch()}>
+                {t("dash.batch_add")}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <Dialog
+        open={askClear}
+        title={t("dash.clear_confirm_title")}
+        body={t("dash.clear_confirm_body")}
+        confirm={t("dash.clear_confirm")}
+        keep={t("dialog.many_back")}
+        onConfirm={() => {
+          setAskClear(false);
+          void bridge.clear_history?.();
+        }}
+        onKeep={() => setAskClear(false)}
+      />
     </main>
   );
 }
@@ -890,10 +1099,13 @@ function CourseOptions({
                   label={t("course.captions_language")}
                   value={options.caption_language ?? course.caption_languages[0].code}
                   onChange={(value) => set({ caption_language: value })}
-                  options={course.caption_languages.map((language) => ({
-                    value: language.code,
-                    label: languageName(language.code, language.label),
-                  }))}
+                  options={[
+                    ...(course.caption_languages.length > 1 ? [{ value: "all", label: t("course.captions_all") }] : []),
+                    ...course.caption_languages.map((language) => ({
+                      value: language.code,
+                      label: languageName(language.code, language.label),
+                    })),
+                  ]}
                 />
               </div>
             )}
@@ -923,7 +1135,13 @@ function CourseOptions({
           <Field
             label={t("course.folder_label")}
             id="save-folder-label"
-            help={free != null ? t("course.folder_free", { size: formatSize(free) }) : undefined}
+            help={(() => {
+              const est = estimateDownloadBytes(course, options);
+              const parts: string[] = [];
+              if (est != null) parts.push(t("course.estimated_size", { size: formatSize(est) }));
+              if (free != null) parts.push(t("course.folder_free", { size: formatSize(free) }));
+              return parts.length ? parts.join(" · ") : undefined;
+            })()}
           >
             <div className="flex items-center gap-2">
               <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-control border border-divider bg-surface px-3 text-caption">

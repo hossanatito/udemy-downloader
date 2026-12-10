@@ -5,6 +5,53 @@ All notable changes to this project are documented here. The format is based on
 
 ## Unreleased
 
+## 1.6.0 - 2026-12-09
+
+### Added
+
+-   **In-app "My courses" enrolled browser & Batch add**: browse all enrolled, Personal Plan, collection, and archived
+    Udemy courses directly inside the app with search and multi-select (**Add selected** / **Download selected**),
+    plus a **Batch add** dialog for pasting multiple course links at once.
+-   **Udemy Business organization portal support**: optional portal subdomain field (`www` or `<company>.udemy.com`)
+    in Sign in and Settings.
+-   **Offline Learning Studio (Player & Library upgrade)**:
+    -   Indexes and opens downloaded HTML articles, quizzes, coding assignments, role plays, and chapter downloadable
+        resources (PDFs, ZIPs, source files) right inside the Library and Player.
+    -   **Interactive Transcripts** tab with live active-line highlighting, search, and click-to-seek, plus
+        **Cross-Library Transcript Search** from the Library screen that jumps straight to the matching lecture and
+        second.
+    -   **Timestamped Study Notes** (`notes.json`) with hotkey `B`, clickable timestamps, and 1-click **Export notes**
+        to Markdown.
+    -   **Autoplay next lecture** with a 5-second **Up next** overlay, persisted playback speed, **A-B Loop**,
+        **Mini player (PiP)**, **Theatre mode**, and **External player** fallback for H.265/codec errors.
+    -   Library status filters (`All` / `In progress` / `Not started` / `Completed`), sort controls, total disk usage,
+        extra library folders, and safe **Delete files** storage cleanup.
+-   **Pro Download Engine & Native Craft**:
+    -   **Speed limit** control (`Unlimited`, `1M`–`20M`) wired to `aria2c` and `yt-dlp`, **All available** captions
+        option (plus comma-separated multi-language support), queue reordering (`Move up` / `Move down`), and **Stop
+        all** queue cancellation.
+    -   **Pre-download size estimator & Disk safety guard**: estimates download size from lecture durations, quality,
+        and H.265 next to available drive space, and auto-pauses if free space drops below the 500 MB safety floor.
+    -   **Course Update Sync ("Check updates")**: checks saved courses for newly added remote lectures and downloads
+        only the new ones in one click.
+    -   **When queue finishes & Native Notifications**: configurable post-download action (`Show notification`,
+        `Do nothing`, `Sleep computer`, or `Shut down computer` with a 60-second cancelable countdown).
+    -   **Command Palette (`Ctrl+K`) & Keyboard Shortcuts (`?`)**: fast keyboard navigation and cheat-sheet modal.
+    -   **In-app Updater, Windows Taskbar Progress & Portable Backup**: 1-click SHA-256 verified Windows installer
+        updates in the update banner, `ITaskbarList3` taskbar progress, and **Export backup** (`.zip`).
+
+### Fixed
+
+-   Fixed `Bridge._close()` so closing the window clears pending queued courses instead of launching the next queued
+    course mid-shutdown.
+-   Fixed `clear_history()` silently removing `ready` courses (and added a confirmation dialog before clearing finished
+    history).
+-   Fixed parallel-lecture thread-safety bugs in `Udemy._download_practice_asset()` (per-lecture failure attribution)
+    and `MediaDownloader.h265_encoder` (locking lazy GPU encoder probing).
+-   Fixed missing or stale course cover images and titles on the Download and Done screens for 1-click and queued runs.
+-   Fixed ETA drifting when paused by excluding paused duration, added aggregate live speed across parallel workers,
+    and auto-refreshed the Library whenever a download finishes.
+
 ## 1.5.0 - 2026-12-09
 
 ### Added
