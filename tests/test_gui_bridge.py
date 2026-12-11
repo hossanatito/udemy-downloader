@@ -759,3 +759,34 @@ def test_check_for_update_extracts_installer_and_checksums():
     assert info["version"] == "2.0.0"
     assert info["installer_url"].endswith("-win64-setup.exe")
     assert info["checksums_url"].endswith("SHA256SUMS.txt")
+
+
+def test_clear_stale_webview_cache_on_version_change(tmp_path):
+    from udemy_downloader.gui.app import _clear_stale_webview_cache
+
+    wv = tmp_path / "webview"
+    cache = wv / "EBWebView" / "Default" / "Cache"
+    code_cache = wv / "EBWebView" / "Default" / "Code Cache"
+    local_storage = wv / "EBWebView" / "Default" / "Local Storage"
+    for d in (cache, code_cache, local_storage):
+        d.mkdir(parents=True)
+        (d / "data.bin").write_bytes(b"old")
+
+    # First run with no marker clears caches, preserves Local Storage, and writes marker
+    assert _clear_stale_webview_cache(wv, "1.6.1") is True
+    assert not cache.exists()
+    assert not code_cache.exists()
+    assert (local_storage / "data.bin").is_file()
+    assert (wv / ".ui_version").read_text(encoding="utf-8") == "1.6.1"
+
+    # Re-creating cache under the same version is untouched
+    cache.mkdir(parents=True)
+    (cache / "fresh.bin").write_bytes(b"new")
+    assert _clear_stale_webview_cache(wv, "1.6.1") is False
+    assert (cache / "fresh.bin").is_file()
+
+    # Upgrading to a newer version clears the cache again
+    assert _clear_stale_webview_cache(wv, "1.6.2") is True
+    assert not cache.exists()
+    assert (local_storage / "data.bin").is_file()
+    assert (wv / ".ui_version").read_text(encoding="utf-8") == "1.6.2"

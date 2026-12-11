@@ -5,6 +5,16 @@ All notable changes to this project are documented here. The format is based on
 
 ## Unreleased
 
+## 1.6.1 - 2026-12-11
+
+### Fixed
+
+-   Automatically clear WebView2's HTTP and code caches (`Cache`, `Code Cache`, `GPUCache`, `Service Worker`) on startup
+    whenever the app version changes, preventing in-place upgrades from displaying a stale cached UI from an earlier
+    version while preserving user settings and local storage.
+-   Added `[InstallDelete]` for `_internal\ui` in the Windows Inno Setup installer so old hashed frontend bundles from
+    previous versions are removed cleanly during in-place upgrades.
+
 ## 1.6.0 - 2026-12-09
 
 ### Added
