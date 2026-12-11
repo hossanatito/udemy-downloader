@@ -8,7 +8,7 @@
 ;   ISCC.exe /DAppVersion=0.1.0 /DDistDir="packaging\dist\YouDemall Offline" /DOutDir="release" packaging\installer.iss
 
 #ifndef AppVersion
-  #define AppVersion "1.5.0"
+  #define AppVersion "1.6.1"
 #endif
 #ifndef DistDir
   #define DistDir "dist\YouDemall Offline"
@@ -50,6 +50,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[InstallDelete]
+; Remove stale hashed frontend bundles from previous versions on in-place upgrades
+Type: filesandordirs; Name: "{app}\_internal\ui"
 
 [Files]
 Source: "{#DistDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

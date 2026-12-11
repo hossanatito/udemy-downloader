@@ -10,6 +10,7 @@ import json
 import logging
 import mimetypes
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -19,7 +20,7 @@ from pathlib import Path
 from udemy_downloader.constants import LOGGER_NAME
 from udemy_downloader.control import NO_WINDOW
 from udemy_downloader.gui import APP_NAME
-from udemy_downloader.gui.bridge import Bridge, Tools
+from udemy_downloader.gui.bridge import VERSION, Bridge, Tools
 from udemy_downloader.gui.splash import NativeSplash, is_dark_theme, window_background
 
 STARTED = time.perf_counter()
@@ -177,11 +178,42 @@ def main(argv: list[str] | None = None) -> int:
 
     window.events.loaded += splash.close
     window.events.closing += closing
+    webview_dir = Path(bridge._log.folder).parent / "webview"
+    _clear_stale_webview_cache(webview_dir, VERSION)
     try:
-        webview.start(private_mode=False, storage_path=str(Path(bridge._log.folder).parent / "webview"))
+        webview.start(private_mode=False, storage_path=str(webview_dir))
     finally:
         splash.close()
     return 0
+
+
+def _clear_stale_webview_cache(storage_path: Path, version: str) -> bool:
+    """Clear WebView2 HTTP and code caches when the app version changes so upgrades never serve stale UI."""
+    marker = storage_path / ".ui_version"
+    try:
+        if marker.is_file() and marker.read_text(encoding="utf-8").strip() == version:
+            return False
+    except OSError:
+        pass
+
+    cache_dirs = (
+        storage_path / "EBWebView" / "Default" / "Cache",
+        storage_path / "EBWebView" / "Default" / "Code Cache",
+        storage_path / "EBWebView" / "Default" / "GPUCache",
+        storage_path / "EBWebView" / "Default" / "Service Worker",
+    )
+    cleared = False
+    for cache_dir in cache_dirs:
+        if cache_dir.exists():
+            shutil.rmtree(cache_dir, ignore_errors=True)
+            cleared = True
+
+    try:
+        storage_path.mkdir(parents=True, exist_ok=True)
+        marker.write_text(version, encoding="utf-8")
+    except OSError:
+        logger.debug("Could not write WebView2 version marker %s", marker)
+    return cleared
 
 
 if __name__ == "__main__":
