@@ -315,6 +315,7 @@ document can't drift from them.
 | library.delete_body | This permanently deletes the video files for {title} from your computer. Your notes and progress stay saved. | | |
 | library.delete_confirm | Delete files | B | |
 | library.continue | Continue watching | | |
+| library.no_matches | No courses match your search or filter. | | |
 | library.resume | Resume | B | |
 | library.watched_progress | {watched} of {total} watched | | |
 | library.empty_title | Your library is empty | | |

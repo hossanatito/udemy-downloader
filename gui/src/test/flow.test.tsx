@@ -269,6 +269,18 @@ describe("the app", () => {
     expect(screen.getByRole("button", { name: /Release notes/ })).toBeTruthy();
   });
 
+  it("groups the library into progress sections", async () => {
+    open("&step=done");
+    await screen.findByRole("heading", { name: "Done", level: 1 }, LONG);
+    fireEvent.click(screen.getByRole("button", { name: /^Library/ }));
+    const notStarted = await screen.findByRole("region", { name: /^Not started/ }, LONG);
+    expect(within(notStarted).getAllByRole("article").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("region", { name: /^Completed/ })).toBeNull();
+    // A single filter shows one plain grid, without section headings
+    fireEvent.click(screen.getByRole("button", { name: "Not started", pressed: false }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: /^Not started/ })).toBeNull());
+  }, 20000);
+
   it("shows the player's controls below the video", async () => {
     open("&step=done");
     await screen.findByRole("heading", { name: "Done", level: 1 }, LONG);

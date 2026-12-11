@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+-   **Library sections**: with "All" selected, saved courses are grouped under In progress, Not started and Completed,
+    each with a count; empty sections are hidden. "Continue watching" now picks the most recently watched course that
+    isn't finished.
 -   **Sign out** on the Courses dashboard: after a confirmation, the app forgets the saved sign in (the session and its
     cookies in memory, its own `cookies.txt` copy, and the browser or cookies file remembered in settings) and returns
     to Sign in. Your browser and your saved courses are not touched. Refused while a download runs or waits.

@@ -27,6 +27,21 @@ function formatTs(seconds: number): string {
     : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+type Progress = "in_progress" | "unwatched" | "completed";
+
+/** Which Library section a course belongs to, from how many of its lectures were watched. */
+export function progressOf(course: LibraryCourse): Progress {
+  if (course.lecture_count > 0 && course.watched_count >= course.lecture_count) return "completed";
+  if (course.watched_count > 0) return "in_progress";
+  return "unwatched";
+}
+
+const SECTIONS: { id: Progress; label: string }[] = [
+  { id: "in_progress", label: "library.filter_in_progress" },
+  { id: "unwatched", label: "library.filter_unwatched" },
+  { id: "completed", label: "library.filter_completed" },
+];
+
 export function Library() {
   const { bridge, state, dispatch } = useApp();
   const [loading, setLoading] = useState(false);
@@ -72,18 +87,16 @@ export function Library() {
   }, [search, bridge]);
 
   const continueCourse = useMemo(() => {
-    const withProgress = state.library.find((c) => c.last_watched_at > 0);
-    return withProgress ?? null;
+    // The most recently watched course that isn't finished yet
+    const unfinished = state.library.filter((c) => c.last_watched_at > 0 && progressOf(c) !== "completed");
+    return unfinished.sort((a, b) => b.last_watched_at - a.last_watched_at)[0] ?? null;
   }, [state.library]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     const list = state.library.filter((c) => {
       if (query && !c.title.toLowerCase().includes(query)) return false;
-      if (filter === "in_progress") return c.watched_count > 0 && c.watched_count < c.lecture_count;
-      if (filter === "unwatched") return c.watched_count === 0;
-      if (filter === "completed") return c.lecture_count > 0 && c.watched_count >= c.lecture_count;
-      return true;
+      return filter === "all" || progressOf(c) === filter;
     });
     return [...list].sort((a, b) => {
       if (sort === "size") return b.total_bytes - a.total_bytes;
@@ -97,10 +110,105 @@ export function Library() {
     });
   }, [state.library, search, filter, sort]);
 
+  // "All" shows the courses in sections; a single filter is already one section
+  const sections = useMemo(
+    () =>
+      filter === "all"
+        ? SECTIONS.map((section) => ({
+            ...section,
+            courses: filtered.filter((course) => progressOf(course) === section.id),
+          })).filter((section) => section.courses.length > 0)
+        : null,
+    [filtered, filter],
+  );
+
   const totalBytes = useMemo(() => state.library.reduce((sum, c) => sum + c.total_bytes, 0), [state.library]);
 
   function openCourse(course: LibraryCourse) {
     dispatch({ type: "open_player", courseId: course.id });
+  }
+
+  function renderCard(course: LibraryCourse) {
+    const pct = course.lecture_count ? Math.round((course.watched_count / course.lecture_count) * 100) : 0;
+    return (
+      <article
+        key={course.id}
+        className="card-elevated group flex flex-col overflow-hidden transition-colors hover:border-line-hover"
+      >
+        <button
+          type="button"
+          onClick={() => openCourse(course)}
+          className="relative aspect-video w-full cursor-pointer overflow-hidden border-b border-divider bg-surface"
+        >
+          {course.image && !brokenImages[course.id] ? (
+            <img
+              src={course.image}
+              alt=""
+              onError={() => setBrokenImages((prev) => ({ ...prev, [course.id]: true }))}
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-muted">
+              <Film className="h-8 w-8 opacity-50" aria-hidden="true" />
+            </div>
+          )}
+          <div className="absolute right-2.5 bottom-2.5 rounded-full bg-black/75 px-2.5 py-0.5 font-mono text-[11px] font-medium text-white tabular-nums">
+            {course.lecture_count} {course.lecture_count === 1 ? "lecture" : "lectures"}
+          </div>
+        </button>
+
+        <div className="flex flex-1 flex-col justify-between gap-3 p-4">
+          <div className="flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => openCourse(course)}
+              className="cursor-pointer text-left text-[15px] font-semibold leading-snug text-text line-clamp-2 hover:text-accent-text"
+            >
+              {course.title}
+            </button>
+            <div className="flex items-center justify-between text-[12px] text-muted">
+              <span className="font-mono tabular-nums">
+                {t("library.watched_progress", {
+                  watched: course.watched_count,
+                  total: course.lecture_count,
+                })}
+              </span>
+              <span className="font-mono tabular-nums">{formatSize(course.total_bytes)}</span>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-track">
+              <div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <Button variant="primary" className="flex-1" onClick={() => openCourse(course)}>
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                {t("dash.watch")}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => void bridge.open_folder(course.folder)}
+                aria-label={t("done.open_folder")}
+              >
+                <FolderOpen className="h-4 w-4" aria-hidden="true" />
+              </Button>
+              {bridge.delete_course_files && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(course)}
+                  aria-label={t("library.delete_files")}
+                  title={t("library.delete_files")}
+                  className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-control border border-divider text-muted transition-colors hover:border-danger hover:text-danger"
+                >
+                  <TrashIcon size={16} aria-hidden />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </article>
+    );
   }
 
   async function confirmDelete() {
@@ -272,6 +380,7 @@ export function Library() {
                 <button
                   key={id}
                   type="button"
+                  aria-pressed={filter === id}
                   onClick={() => setFilter(id)}
                   className={`h-8 cursor-pointer rounded-[6px] px-3 text-[13px] font-medium transition-colors ${
                     filter === id
@@ -298,92 +407,27 @@ export function Library() {
           </div>
         )}
 
-        {/* Course grid */}
+        {/* Course grid, in sections under "All" */}
         {filtered.length > 0 ? (
-          <section aria-label={t("library.title")} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filtered.map((course) => {
-              const pct = course.lecture_count ? Math.round((course.watched_count / course.lecture_count) * 100) : 0;
-              return (
-                <article
-                  key={course.id}
-                  className="card-elevated group flex flex-col overflow-hidden transition-colors hover:border-line-hover"
-                >
-                  <button
-                    type="button"
-                    onClick={() => openCourse(course)}
-                    className="relative aspect-video w-full cursor-pointer overflow-hidden border-b border-divider bg-surface"
-                  >
-                    {course.image && !brokenImages[course.id] ? (
-                      <img
-                        src={course.image}
-                        alt=""
-                        onError={() => setBrokenImages((prev) => ({ ...prev, [course.id]: true }))}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center text-muted">
-                        <Film className="h-8 w-8 opacity-50" aria-hidden="true" />
-                      </div>
-                    )}
-                    <div className="absolute right-2.5 bottom-2.5 rounded-full bg-black/75 px-2.5 py-0.5 font-mono text-[11px] font-medium text-white tabular-nums">
-                      {course.lecture_count} {course.lecture_count === 1 ? "lecture" : "lectures"}
-                    </div>
-                  </button>
-
-                  <div className="flex flex-1 flex-col justify-between gap-3 p-4">
-                    <div className="flex flex-col gap-1">
-                      <button
-                        type="button"
-                        onClick={() => openCourse(course)}
-                        className="cursor-pointer text-left text-[15px] font-semibold leading-snug text-text line-clamp-2 hover:text-accent-text"
-                      >
-                        {course.title}
-                      </button>
-                      <div className="flex items-center justify-between text-[12px] text-muted">
-                        <span className="font-mono tabular-nums">
-                          {t("library.watched_progress", {
-                            watched: course.watched_count,
-                            total: course.lecture_count,
-                          })}
-                        </span>
-                        <span className="font-mono tabular-nums">{formatSize(course.total_bytes)}</span>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col gap-3">
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-track">
-                        <div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <Button variant="primary" className="flex-1" onClick={() => openCourse(course)}>
-                          <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                          {t("dash.watch")}
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          onClick={() => void bridge.open_folder(course.folder)}
-                          aria-label={t("done.open_folder")}
-                        >
-                          <FolderOpen className="h-4 w-4" aria-hidden="true" />
-                        </Button>
-                        {bridge.delete_course_files && (
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(course)}
-                            aria-label={t("library.delete_files")}
-                            title={t("library.delete_files")}
-                            className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-control border border-divider text-muted transition-colors hover:border-danger hover:text-danger"
-                          >
-                            <TrashIcon size={16} aria-hidden />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </section>
+          sections ? (
+            sections.map((section) => (
+              <section key={section.id} aria-labelledby={`library-${section.id}`} className="flex flex-col gap-3">
+                <h2 id={`library-${section.id}`} className="flex items-baseline gap-2 font-medium text-text">
+                  {t(section.label)}
+                  <span className="font-mono text-caption text-muted tabular-nums">{section.courses.length}</span>
+                </h2>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {section.courses.map(renderCard)}
+                </div>
+              </section>
+            ))
+          ) : (
+            <section aria-label={t("library.title")} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {filtered.map(renderCard)}
+            </section>
+          )
+        ) : state.library.length > 0 ? (
+          <p className="card-panel px-6 py-10 text-center text-caption text-muted">{t("library.no_matches")}</p>
         ) : (
           <div className="card-panel flex flex-col items-center gap-3 px-6 py-14 text-center">
             <Film className="h-9 w-9 text-muted/60" aria-hidden="true" />

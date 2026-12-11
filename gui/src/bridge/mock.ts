@@ -233,6 +233,42 @@ export function createMockBridge(): Bridge {
       watched: string[];
     }
   > = {};
+  // ?scenario=library: a filled library with courses in every progress state
+  if (scenario === "library") {
+    const now = Date.now();
+    const seeds: [string, string, number][] = [
+      ["bookbinding-by-hand", "Bookbinding by Hand: Coptic and Japanese Stab Stitch", 5],
+      ["field-recording", "Field Recording for Beginners", 13],
+      ["linocut-printmaking", "Linocut Printmaking from Sketch to Print", 9],
+      ["sourdough-at-home", "Sourdough at Home", 0],
+    ];
+    seeds.forEach(([id, title, watched], i) => {
+      history.push({
+        id,
+        url: `https://www.udemy.com/course/${id}/`,
+        title,
+        image: null,
+        folder: `C:\\Users\\you\\Videos\\Udemy\\${title}`,
+        status: "finished",
+        total_lectures: 13,
+        downloaded: 13,
+        already_present: 0,
+        protected: 0,
+        failed: 0,
+        run_bytes: (380 + i * 140) * 1024 * 1024,
+        added_at: now - (i + 2) * 86_400_000,
+        updated_at: now - (i + 2) * 86_400_000,
+      });
+      if (watched > 0) {
+        watchProgress[id] = {
+          last_lecture: null,
+          last_watched_at: now - (i + 1) * 3_600_000,
+          positions: {},
+          watched: Array.from({ length: watched }, (_, n) => `lecture-${n + 1}`),
+        };
+      }
+    });
+  }
   const notesByCourse: Record<
     string,
     Record<string, { id: string; timestamp: number; text: string; created_at: number }[]>
@@ -441,15 +477,11 @@ export function createMockBridge(): Bridge {
   }
 
   function mockLibrary(): LibraryCourse[] {
-    const prog = watchProgress["watercolour-first-wash"] ?? {
-      last_lecture: null,
-      last_watched_at: 0,
-      positions: {},
-      watched: [],
-    };
+    const blank = { last_lecture: null, last_watched_at: 0, positions: {}, watched: [] as string[] };
     return history
       .filter((item) => item.status === "finished" || item.downloaded > 0)
-      .map((item) => ({
+      .map((item) => ({ item, prog: watchProgress[item.id] ?? blank }))
+      .map(({ item, prog }) => ({
         id: item.id,
         title: item.title,
         url: item.url,
