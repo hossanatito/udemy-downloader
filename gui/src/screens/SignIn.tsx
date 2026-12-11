@@ -124,7 +124,7 @@ export function SignIn() {
                     checked={selected}
                     disabled={!browser.installed || checking}
                     onChange={() => choose(browser.id)}
-                    className="size-5 shrink-0 cursor-pointer appearance-none rounded-full border border-strong bg-bg transition duration-150 ease-token checked:border-[6px] checked:border-accent disabled:cursor-default"
+                    className="size-5 shrink-0 cursor-pointer appearance-none rounded-full border-[1.5px] border-strong bg-bg transition duration-150 ease-token checked:border-[6px] checked:border-accent disabled:cursor-default"
                   />
                   <span className={`flex-1 ${selected ? "font-medium text-text" : ""}`}>{browser.name}</span>
                   {browser.recommended && browser.installed && (
@@ -182,7 +182,7 @@ export function SignIn() {
                       checked={choice === "file"}
                       disabled={!cookiesFile || checking}
                       onChange={() => choose("file")}
-                      className="size-5 shrink-0 cursor-pointer appearance-none rounded-full border border-strong bg-bg checked:border-[6px] checked:border-accent disabled:cursor-default disabled:opacity-50"
+                      className="size-5 shrink-0 cursor-pointer appearance-none rounded-full border-[1.5px] border-strong bg-bg checked:border-[6px] checked:border-accent disabled:cursor-default disabled:opacity-50"
                     />
                     {t("sign_in.cookies_file_label")}
                   </label>

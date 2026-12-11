@@ -126,7 +126,8 @@ export function OfflineBanner() {
 export function UpdateBanner() {
   const { bridge, state } = useApp();
   const [downloading, setDownloading] = useState(false);
-  if (!state.update) return null;
+  // About has its own update row; one place to act on an update at a time
+  if (!state.update || state.tab === "about") return null;
   const { url, installer_url, checksums_url } = state.update;
 
   async function install() {

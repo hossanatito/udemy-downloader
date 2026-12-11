@@ -2,6 +2,7 @@
 Udemy() whose network is answered from the saved fixtures."""
 
 import atexit
+import sys
 import threading
 import time
 from http.cookiejar import CookieJar
@@ -790,3 +791,111 @@ def test_clear_stale_webview_cache_on_version_change(tmp_path):
     assert not cache.exists()
     assert (local_storage / "data.bin").is_file()
     assert (wv / ".ui_version").read_text(encoding="utf-8") == "1.6.2"
+
+
+# --- sign out, update check, first run --------------------------------------------------------------------------
+
+
+def test_signing_out_forgets_the_session_and_the_saved_sign_in(setup, tmp_path):
+    bridge, _ui, _routes = setup
+    signed_in(bridge)
+    cookies_copy = tmp_path / "home" / "cookies.txt"
+    cookies_copy.parent.mkdir(parents=True, exist_ok=True)
+    cookies_copy.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+
+    result = bridge.sign_out()
+
+    assert result["ok"] is True
+    assert result["settings"]["browser"] is None
+    assert result["settings"]["cookies_file"] is None
+    assert not cookies_copy.exists()
+    assert bridge.get_state()["settings"]["browser"] is None
+    assert bridge.load_course(EXAMPLE_COURSE_URL)["error"]["id"] == "signed_out"
+    assert bridge.list_enrolled_courses()["error"]["id"] == "signed_out"
+
+
+def test_signing_out_waits_for_downloads_to_finish(setup):
+    bridge, _ui, _routes = setup
+    signed_in(bridge)
+    bridge._queue.append(object())
+
+    result = bridge.sign_out()
+
+    bridge._queue.clear()
+    assert result["ok"] is False
+    assert result["error"]["id"] == "sign_out_busy"
+    assert bridge.get_state()["settings"]["browser"] == "firefox"
+
+
+def test_checking_for_updates_on_request_reports_each_outcome(setup):
+    bridge, _ui, _routes = setup
+
+    bridge._strict_update_checker = lambda version: None
+    assert bridge.check_update_now() == {"ok": True, "current": bridge.get_state()["version"], "update": None}
+
+    newer = {"version": "9.0.0", "url": "https://github.com/hossanatito/udemy-downloader/releases/latest"}
+    bridge._strict_update_checker = lambda version: newer
+    assert bridge.check_update_now()["update"] == newer
+
+    def broken(version):
+        raise RuntimeError("rate limited")
+
+    bridge._strict_update_checker = broken
+    result = bridge.check_update_now()
+    assert result["ok"] is False
+    assert result["error"]["id"] in {"unexpected", "offline"}
+
+
+def test_a_failed_update_check_is_raised_only_when_asked():
+    from udemy_downloader.gui.updates import check_for_update
+
+    def fetch(version, timeout):
+        raise OSError("no network")
+
+    assert check_for_update("1.0.0", fetch=fetch) is None
+    with pytest.raises(OSError):
+        check_for_update("1.0.0", fetch=fetch, raise_errors=True)
+
+
+def test_the_welcome_screen_lists_every_prerequisite(setup, monkeypatch):
+    bridge, _ui, _routes = setup
+    monkeypatch.setattr("udemy_downloader.gui.bridge._tool_version", lambda path, argument: "1.2.3")
+
+    result = bridge.check_prerequisites()
+
+    ids = [item["id"] for item in result["items"]]
+    assert ids == ["python", "ffmpeg", "aria2c", "ytdlp", "browser", "internet", "disk"]
+    tools = {item["id"]: item for item in result["items"]}
+    assert tools["ffmpeg"]["ok"] and tools["ffmpeg"]["detail"].startswith("1.2.3")
+    assert all(item["url"] is None or item["url"].startswith("https://") for item in result["items"])
+    assert result["ready"] == all(item["ok"] for item in result["items"] if item["required"])
+
+
+def test_a_missing_tool_is_flagged_with_where_to_get_it(setup, monkeypatch):
+    bridge, _ui, _routes = setup
+    monkeypatch.setattr(
+        "udemy_downloader.gui.bridge._tool_version", lambda path, argument: None if "ffmpeg" in path else "1.0"
+    )
+
+    result = bridge.check_prerequisites()
+
+    ffmpeg = next(item for item in result["items"] if item["id"] == "ffmpeg")
+    assert ffmpeg["ok"] is False
+    assert ffmpeg["url"] == "https://ffmpeg.org/download.html"
+    assert result["ready"] is False
+
+
+def test_tool_version_reads_the_first_line(tmp_path):
+    from udemy_downloader.gui.bridge import _tool_version
+
+    assert _tool_version(str(tmp_path / "missing-tool"), "--version") is None
+    python = sys.executable
+    assert _tool_version(python, "--version")[0].isdigit()
+
+
+def test_the_welcome_screen_is_remembered(setup):
+    bridge, _ui, _routes = setup
+
+    assert bridge.get_state()["settings"]["onboarded"] is False
+    assert bridge.save_settings({"onboarded": True})["rejected"] == []
+    assert bridge.get_state()["settings"]["onboarded"] is True

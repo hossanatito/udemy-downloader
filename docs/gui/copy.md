@@ -161,6 +161,10 @@ document can't drift from them.
 | dialog.many_body | It may take a long time and use a lot of space. | | |
 | dialog.many_confirm | Download | B | |
 | dialog.many_back | Back | B | |
+| dialog.sign_out_title | Sign out? | | |
+| dialog.sign_out_body | The app forgets your saved sign in and which browser it came from. Your saved courses stay where they are. | | |
+| dialog.sign_out_confirm | Sign out | B | |
+| dialog.sign_out_keep | Stay signed in | B | Default button. |
 | dialog.power_title | Downloads finished | | |
 | dialog.power_sleep | Your computer will go to sleep in {seconds} seconds. | | |
 | dialog.power_shutdown | Your computer will shut down in {seconds} seconds. | | |
@@ -238,6 +242,8 @@ document can't drift from them.
 | dash.paste_placeholder | Paste a Udemy course link... | | |
 | dash.lookup | Look up | B | |
 | dash.browse_enrolled | My courses | B | Opens enrolled courses picker. |
+| dash.sign_out | Sign out | B | Forgets the saved sign in, then shows Sign in. |
+| dash.signed_in_as | Signed in as {name} | | Account line in the dashboard header. |
 | dash.batch_import | Batch add | B | Opens multi-URL import dialog. |
 | dash.enrolled_title | Your Udemy courses | | |
 | dash.enrolled_subtitle | Choose courses from your account to add to your dashboard. | | |
@@ -341,6 +347,18 @@ document can't drift from them.
 | player.loop_set_b | End loop | B | |
 | player.loop_clear | Clear loop | B | |
 | player.captions_off | Captions off | | |
+| player.play | Play | B | Icon button in the control bar. |
+| player.pause | Pause | B | Icon button in the control bar. |
+| player.back_10 | Back 10 seconds | B | Icon button in the control bar. |
+| player.forward_10 | Forward 10 seconds | B | Icon button in the control bar. |
+| player.seek | Position in the video | | Accessible name of the seek bar. |
+| player.volume | Volume | | Accessible name of the volume slider. |
+| player.mute | Mute | B | Icon button in the control bar. |
+| player.unmute | Unmute | B | Icon button in the control bar. |
+| player.captions | Captions | B | Icon button that turns captions on and off. |
+| player.fullscreen | Full screen | B | Icon button in the control bar. |
+| player.exit_fullscreen | Exit full screen | B | Icon button in the control bar. |
+| player.loading | Loading video... | | |
 | player.shortcuts | Space play/pause, arrows seek, F fullscreen, B note, N next | | |
 
 ## Command Palette
@@ -378,3 +396,30 @@ document can't drift from them.
 | about.tool_source | Source code | B | Link. |
 | about.tool_licence | Licence text | B | Opens the licence shipped with the app. |
 | about.logs | Open log folder | B | |
+| about.check_updates | Check for updates | B | |
+| about.checking | Checking for updates... | | Live region while the check runs. |
+| about.up_to_date | You have the latest version. | | |
+| about.update_available | Version {version} is available. | | |
+| about.update_notes | Release notes | B | Opens the release page. |
+| about.check_failed | The app couldn't check for updates. Check your connection, then try again. | | |
+
+## Welcome (first run)
+
+Shown once, before Sign in, the first time the app opens. Each row names a program or need, from the bridge
+(`check_prerequisites`), with a link to get it when it's missing.
+
+| Key | Text | Kind | Notes |
+| --- | ---- | ---- | ----- |
+| welcome.title | Before you start | | |
+| welcome.intro | The app checks that this computer has what it needs to save and play your courses. | | |
+| welcome.checking | Checking this computer... | | Live region while the check runs. |
+| welcome.ready | Everything is ready. | | |
+| welcome.missing | Some things are missing. Install them from the links, then press Check again. | | |
+| welcome.found | Ready | | Badge on a row that passed. |
+| welcome.not_found | Missing | | Badge on a required row that failed. |
+| welcome.low | Low | | Badge on a recommended row that failed. |
+| welcome.get | Get it | B | Opens where to download the missing item. |
+| welcome.website | Website | B | Opens where to download an item that was found, to update or reinstall it. |
+| welcome.recheck | Check again | B | |
+| welcome.continue | Continue | B | Goes to Sign in. |
+| welcome.skip | Continue anyway | B | Shown when something required is missing. |

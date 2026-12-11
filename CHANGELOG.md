@@ -5,6 +5,29 @@ All notable changes to this project are documented here. The format is based on
 
 ## Unreleased
 
+### Added
+
+-   **Sign out** on the Courses dashboard: after a confirmation, the app forgets the saved sign in (the session and its
+    cookies in memory, its own `cookies.txt` copy, and the browser or cookies file remembered in settings) and returns
+    to Sign in. Your browser and your saved courses are not touched. Refused while a download runs or waits.
+-   **Check for updates** on the About screen, with the result shown in place (up to date, a new version with
+    **Install update** and **Release notes**, or a failed check).
+-   **Welcome screen on the first run**, before Sign in: checks Python, FFmpeg, aria2, yt-dlp, a supported browser,
+    the connection to Udemy and free disk space, with a download link for every item and **Check again**.
+
+### Fixed
+
+-   The Library player's controls were cut off: the video stage shrank inside its scrolling column and clipped the
+    bottom of the video, where the built-in controls sit. The player now has its own control bar that is always shown
+    below the picture (play and pause, 10 second skips, time, seek bar, volume, captions, mini player, full screen),
+    and full screen keeps the controls on screen.
+
+### Changed
+
+-   Softer visual design: hairline translucent dividers and outlines instead of solid grey borders, filled quiet
+    secondary buttons, a ghost button style, no emerald glow behind the workspace, sentence-case section headings in
+    the Library, and a single toolbar row for Library search, filters and sort.
+
 ## 1.6.1 - 2026-12-11
 
 ### Fixed

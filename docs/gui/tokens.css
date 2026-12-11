@@ -44,8 +44,10 @@
   --text: var(--zinc-900);
   --text-muted: var(--zinc-600); /* helper text, sizes, secondary lines */
   --text-disabled: var(--zinc-400); /* exempt from contrast rules (WCAG 1.4.3) */
-  --divider: var(--zinc-200); /* decorative lines between groups */
-  --border-strong: var(--zinc-500); /* outlines of fields, checkboxes, secondary buttons */
+  --divider: color-mix(in oklch, var(--zinc-950) 7%, transparent); /* hairlines between groups */
+  --border: color-mix(in oklch, var(--zinc-950) 12%, transparent); /* soft outlines: fields, secondary buttons */
+  --border-hover: color-mix(in oklch, var(--zinc-950) 22%, transparent);
+  --border-strong: var(--zinc-500); /* checkboxes and radios, which need 3:1 to be seen (WCAG 1.4.11) */
   --track: var(--zinc-200); /* progress bar background */
   --accent: var(--emerald-700); /* primary button, progress fill, checked boxes, focus ring */
   --on-accent: var(--zinc-50); /* text on the primary button */
@@ -64,7 +66,9 @@
   --text: var(--zinc-100);
   --text-muted: var(--zinc-400);
   --text-disabled: var(--zinc-600);
-  --divider: var(--zinc-800);
+  --divider: color-mix(in oklch, var(--zinc-50) 7%, transparent);
+  --border: color-mix(in oklch, var(--zinc-50) 11%, transparent);
+  --border-hover: color-mix(in oklch, var(--zinc-50) 20%, transparent);
   --border-strong: var(--zinc-500);
   --track: var(--zinc-800);
   --accent: var(--emerald-400);

@@ -124,7 +124,7 @@ export function EnrolledCoursesModal({
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t("dash.enrolled_search")}
               aria-label={t("dash.enrolled_search")}
-              className="h-9 w-full rounded-control border border-divider bg-surface pr-3 pl-9 text-caption text-text placeholder:text-muted/70 focus:border-accent"
+              className="h-9 w-full rounded-control border border-divider bg-surface pr-3 pl-9 text-caption text-text placeholder:text-muted focus:border-accent"
             />
           </div>
         </div>

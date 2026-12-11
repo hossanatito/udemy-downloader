@@ -22,6 +22,7 @@ it is shown inline below it, with the action as a button. Nothing here is a pop-
 | disk_full | Course, Download | There isn't enough space left on {drive}. | Free up space or choose another folder. | Change folder | Writing a file failed with "no space left" (`OSError` ENOSPC) |
 | folder_not_writable | Course | The app can't save files in this folder. | Choose another folder, for example your Videos folder. | Change folder | `SetupError` for the output path, `PermissionError` |
 | app_damaged | Any | Part of the app is missing or damaged. | Reinstall YouDemall Offline from the download page. | | `SetupError` from `pre_check()` (ffmpeg, aria2c or yt-dlp missing or too old) |
+| sign_out_busy | Course | Downloads are still running. | Wait for them to finish, or cancel them, then sign out. | | `sign_out()` while a download runs or waits |
 | unexpected | Any | Something went wrong. | Try again. If it happens again, press Copy details and include them in a bug report. | Try again | Any other exception; the log file has the details |
 
 ## Reasons a single lecture didn't save

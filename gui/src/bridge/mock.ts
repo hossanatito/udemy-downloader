@@ -10,6 +10,9 @@
 //   offline         the connection drops for a few seconds in the middle of the download
 //   run-error       the download stops with an unexpected error
 //   empty-folder    choosing a folder is cancelled
+//   first-run       the welcome screen (prerequisites check) opens before Sign in
+//   first-run-missing  the same, with FFmpeg missing until Check again
+//   update          a newer version is available
 // ?speed=4 makes everything four times faster, ?step=course|download|done starts further in (see App.tsx).
 
 import type {
@@ -200,7 +203,9 @@ export function createMockBridge(): Bridge {
     player_autoplay: true,
     extra_library_folders: [],
     theme: "system",
+    onboarded: !scenario.startsWith("first-run"),
   };
+  let prerequisiteChecks = 0;
   let signInAttempts = 0;
   let signedIn = false;
   let running = false;
@@ -699,7 +704,8 @@ export function createMockBridge(): Bridge {
       return { ok: true as const, progress: next };
     },
     async get_media_url(path) {
-      return { ok: true as const, url: path };
+      // a same-origin address, so a screenshot script can serve a sample file for it
+      return { ok: true as const, url: `/mock-media/${encodeURIComponent(path.split("\\").pop() ?? path)}` };
     },
     async get_transcript() {
       return {
@@ -840,6 +846,86 @@ export function createMockBridge(): Bridge {
         "YouDemall Offline 1.6.1\nLog file: C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\logs\\2026-12-09-10-41-07.log";
       await navigator.clipboard?.writeText(text).catch(() => undefined);
       return { text };
+    },
+    async check_update_now() {
+      await wait(900);
+      const update =
+        scenario === "update"
+          ? { version: "2.0.0", url: "https://github.com/hossanatito/udemy-downloader/releases/latest" }
+          : null;
+      return { ok: true as const, current: "1.6.1", update };
+    },
+    async sign_out() {
+      await wait(400);
+      if (running) return failure("sign_out_busy");
+      signedIn = false;
+      settings = { ...settings, browser: null, cookies_file: null };
+      pushLog("INFO", "Signed out: the saved sign in was cleared");
+      return { ok: true as const, settings };
+    },
+    async check_prerequisites() {
+      await wait(900);
+      prerequisiteChecks++;
+      const ffmpegMissing = scenario === "first-run-missing" && prerequisiteChecks === 1;
+      const items = [
+        {
+          id: "python",
+          name: "Python",
+          ok: true,
+          detail: "3.13.1, built into the app",
+          required: true,
+          url: "https://www.python.org/downloads/",
+        },
+        {
+          id: "ffmpeg",
+          name: "FFmpeg",
+          ok: !ffmpegMissing,
+          detail: ffmpegMissing ? "Not found" : "8.1.2, built into the app",
+          required: true,
+          url: "https://ffmpeg.org/download.html",
+        },
+        {
+          id: "aria2c",
+          name: "aria2",
+          ok: true,
+          detail: "1.37.0, built into the app",
+          required: true,
+          url: "https://github.com/aria2/aria2/releases/latest",
+        },
+        {
+          id: "ytdlp",
+          name: "yt-dlp",
+          ok: true,
+          detail: "2026.11.27, built into the app",
+          required: true,
+          url: "https://github.com/yt-dlp/yt-dlp/releases/latest",
+        },
+        {
+          id: "browser",
+          name: "A supported web browser",
+          ok: true,
+          detail: "Firefox, Microsoft Edge, Google Chrome",
+          required: true,
+          url: "https://www.mozilla.org/firefox/new/",
+        },
+        {
+          id: "internet",
+          name: "Internet connection",
+          ok: true,
+          detail: "Udemy can be reached",
+          required: true,
+          url: null,
+        },
+        {
+          id: "disk",
+          name: "Free disk space",
+          ok: true,
+          detail: `214.6 GB free in ${settings.folder}`,
+          required: false,
+          url: null,
+        },
+      ];
+      return { ready: items.every((item) => !item.required || item.ok), items };
     },
     async check_update() {
       if (scenario === "update") {

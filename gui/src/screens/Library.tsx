@@ -119,36 +119,15 @@ export function Library() {
       <div className="screen-enter mx-auto flex w-full max-w-[1040px] flex-col gap-6">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
-            <Title
-              aside={
-                totalBytes > 0 ? (
-                  <span className="font-mono text-caption text-muted tabular-nums">{formatSize(totalBytes)}</span>
-                ) : undefined
-              }
-            >
-              {t("library.title")}
-            </Title>
+            <Title>{t("library.title")}</Title>
             <p className="text-caption text-muted">{t("library.subtitle")}</p>
           </div>
-          <div className="flex items-center gap-2">
-            {state.library.length > 0 && (
-              <div className="relative w-64">
-                <Search
-                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={t("library.search_placeholder")}
-                  aria-label={t("library.search_placeholder")}
-                  className="h-9 w-full rounded-control border border-divider bg-surface pr-3 pl-9 text-caption text-text placeholder:text-muted/70 focus:border-accent"
-                />
-              </div>
+          <div className="flex items-center gap-3">
+            {totalBytes > 0 && (
+              <span className="font-mono text-caption text-muted tabular-nums">{formatSize(totalBytes)}</span>
             )}
-            <Button variant="secondary" onClick={() => void refresh()} disabled={loading}>
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+            <Button variant="ghost" onClick={() => void refresh()} disabled={loading}>
+              <RefreshCw className={`h-4 w-4 ${loading ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" />
               {t("library.refresh")}
             </Button>
           </div>
@@ -157,7 +136,7 @@ export function Library() {
         {/* Cross-library transcript & lecture search hits */}
         {search.trim().length >= 2 && hits.length > 0 && (
           <section aria-label={t("library.transcript_hits")} className="card-panel flex flex-col gap-2 p-4">
-            <h2 className="flex items-center gap-2 text-[13px] font-semibold uppercase tracking-wider text-muted">
+            <h2 className="flex items-center gap-2 text-caption font-medium text-text">
               <ClosedCaptioningIcon size={15} aria-hidden />
               {t("library.transcript_hits")} ({hits.length})
             </h2>
@@ -197,7 +176,7 @@ export function Library() {
         {/* Continue watching hero card */}
         {continueCourse && !search.trim() && filter === "all" && (
           <section aria-label={t("library.continue")} className="flex flex-col gap-2.5">
-            <h2 className="text-[13px] font-semibold uppercase tracking-wider text-muted">{t("library.continue")}</h2>
+            <h2 className="font-medium text-text">{t("library.continue")}</h2>
             <div className="card-elevated flex flex-col gap-5 overflow-hidden p-4 sm:flex-row sm:items-center">
               <button
                 type="button"
@@ -266,8 +245,22 @@ export function Library() {
 
         {/* Filter & Sort controls */}
         {state.library.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-1 rounded-control border border-divider bg-surface p-0.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative min-w-[200px] flex-1">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t("library.search_placeholder")}
+                aria-label={t("library.search_placeholder")}
+                className="h-9 w-full rounded-control border border-line bg-panel pr-3 pl-9 text-caption text-text placeholder:text-muted transition-colors hover:border-line-hover focus:border-accent"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-1 rounded-control bg-surface p-0.5">
               {(
                 [
                   ["all", t("library.filter_all")],
@@ -281,7 +274,9 @@ export function Library() {
                   type="button"
                   onClick={() => setFilter(id)}
                   className={`h-8 cursor-pointer rounded-[6px] px-3 text-[13px] font-medium transition-colors ${
-                    filter === id ? "bg-bg text-text shadow-xs" : "text-muted hover:text-text"
+                    filter === id
+                      ? "bg-panel text-text shadow-[0_1px_2px_rgb(9_9_11/0.08)]"
+                      : "text-muted hover:text-text"
                   }`}
                 >
                   {label}
@@ -311,7 +306,7 @@ export function Library() {
               return (
                 <article
                   key={course.id}
-                  className="card-elevated group flex flex-col overflow-hidden transition-colors hover:border-strong"
+                  className="card-elevated group flex flex-col overflow-hidden transition-colors hover:border-line-hover"
                 >
                   <button
                     type="button"

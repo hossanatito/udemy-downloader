@@ -14,6 +14,7 @@ import {
   LockIcon,
   MagnifyingGlassIcon as Search,
   PlayIcon as Play,
+  SignOutIcon,
   SquaresFourIcon,
   TrashIcon as Trash2,
   XIcon as X,
@@ -127,6 +128,8 @@ export function Course() {
   const [batchText, setBatchText] = useState("");
   const [batchBusy, setBatchBusy] = useState(false);
   const [askClear, setAskClear] = useState(false);
+  const [askSignOut, setAskSignOut] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const loadedUrl = useRef(course?.url ?? "");
 
   async function load(link: string) {
@@ -300,6 +303,24 @@ export function Course() {
     (c) => c.status !== "downloading" && c.status !== "queued" && c.status !== "ready",
   );
 
+  async function signOut() {
+    if (!bridge.sign_out) return;
+    setAskSignOut(false);
+    setSigningOut(true);
+    try {
+      const result = await bridge.sign_out();
+      if (result.ok) {
+        dispatch({ type: "settings", settings: result.settings });
+        dispatch({ type: "course", course: null });
+        dispatch({ type: "signed_out" });
+      } else {
+        setError(result.error);
+      }
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
   async function openInPlayer(courseId: string) {
     if (bridge.get_library) {
       const lib = await bridge.get_library();
@@ -312,12 +333,12 @@ export function Course() {
     <main aria-label={t("dash.title")} className="scroll-region flex-1 overflow-y-auto px-6 py-7 sm:px-9">
       <div className="screen-enter mx-auto flex w-full max-w-[1040px] flex-col gap-6">
         {/* Header */}
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-col gap-1">
+        <header className="flex flex-wrap items-end justify-between gap-4 md:flex-nowrap">
+          <div className="flex min-w-0 flex-col gap-1">
             <Title>{t("dash.title")}</Title>
-            <p className="text-caption text-muted">{t("dash.subtitle")}</p>
+            <p className="max-w-[38ch] text-caption text-muted">{t("dash.subtitle")}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             {bridge.list_enrolled_courses && (
               <Button variant="secondary" icon={SquaresFourIcon} onClick={() => setEnrolledOpen(true)}>
                 {t("dash.browse_enrolled")}
@@ -326,6 +347,17 @@ export function Course() {
             <Button variant="secondary" icon={ListPlusIcon} onClick={() => setBatchOpen(true)}>
               {t("dash.batch_import")}
             </Button>
+            {bridge.sign_out && (
+              <Button
+                variant="ghost"
+                icon={SignOutIcon}
+                disabled={signingOut}
+                title={state.signedInAs ? t("dash.signed_in_as", { name: state.signedInAs }) : undefined}
+                onClick={() => setAskSignOut(true)}
+              >
+                {t("dash.sign_out")}
+              </Button>
+            )}
           </div>
         </header>
 
@@ -351,8 +383,8 @@ export function Course() {
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !loading && isCourseLink(url)) void load(url.trim());
                 }}
-                className={`h-11 w-full rounded-control border bg-surface pr-9 pl-10 text-text placeholder:text-muted/70 transition-colors duration-150 ease-token ${
-                  linkError ? "border-danger" : "border-divider hover:border-strong focus:border-accent"
+                className={`h-11 w-full rounded-control border bg-surface pr-9 pl-10 text-text placeholder:text-muted transition-colors duration-150 ease-token ${
+                  linkError ? "border-danger" : "border-divider hover:border-line-hover focus:border-accent"
                 }`}
               />
               {url && (
@@ -405,13 +437,13 @@ export function Course() {
         {loading && <CourseSkeleton />}
         {!loading && error && <ErrorMessage error={error} onAction={() => void load(url.trim())} />}
         {!loading && course && state.settings && (
-          <div className="card-elevated p-5 sm:p-6">
-            <div className="mb-4 flex items-center justify-between gap-3 border-b border-divider pb-3">
-              <span className="text-caption font-medium text-accent-text">{t("course.title")}</span>
+          <section aria-label={t("course.title")} className="card-elevated relative p-5 sm:p-6">
+            <div className="absolute top-2 right-2">
               <button
                 type="button"
                 onClick={dismissPreview}
-                className="flex cursor-pointer items-center gap-1 rounded-control px-2 py-1 text-caption text-muted hover:text-text"
+                aria-label={t("nav.back")}
+                className="grid size-8 cursor-pointer place-items-center rounded-control text-muted transition-colors hover:bg-surface hover:text-text"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -425,7 +457,7 @@ export function Course() {
                 dismissPreview();
               }}
             />
-          </div>
+          </section>
         )}
 
         {/* 4-Column Stat Strip */}
@@ -451,10 +483,10 @@ export function Course() {
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={t("dash.search_placeholder")}
                   aria-label={t("dash.search_placeholder")}
-                  className="h-9 w-full rounded-control border border-divider bg-surface pr-3 pl-9 text-caption text-text placeholder:text-muted/70 focus:border-accent"
+                  className="h-9 w-full rounded-control border border-divider bg-surface pr-3 pl-9 text-caption text-text placeholder:text-muted focus:border-accent"
                 />
               </div>
-              <div className="flex items-center gap-1 rounded-control border border-divider bg-surface p-0.5">
+              <div className="flex items-center gap-1 rounded-control bg-surface p-0.5">
                 {(
                   [
                     ["all", t("dash.filter_all")],
@@ -468,7 +500,9 @@ export function Course() {
                     type="button"
                     onClick={() => setFilter(id)}
                     className={`h-8 cursor-pointer rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-[var(--duration)] ${
-                      filter === id ? "bg-bg text-text shadow-xs" : "text-muted hover:text-text"
+                      filter === id
+                        ? "bg-panel text-text shadow-[0_1px_2px_rgb(9_9_11/0.08)]"
+                        : "text-muted hover:text-text"
                     }`}
                   >
                     {label}
@@ -496,7 +530,7 @@ export function Course() {
                 <button
                   type="button"
                   onClick={() => setAskClear(true)}
-                  className="h-9 cursor-pointer rounded-control border border-divider px-3 text-[13px] font-medium text-muted transition-colors hover:border-strong hover:text-text"
+                  className="h-9 cursor-pointer rounded-control border border-divider px-3 text-[13px] font-medium text-muted transition-colors hover:border-line-hover hover:text-text"
                 >
                   {t("dash.clear_history")}
                 </button>
@@ -576,7 +610,7 @@ export function Course() {
                             onClick={() => void bridge.move_queued?.(item.id, "up")}
                             aria-label={t("dash.move_up")}
                             title={t("dash.move_up")}
-                            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-control border border-divider text-muted hover:border-strong hover:text-text"
+                            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-control border border-divider text-muted hover:border-line-hover hover:text-text"
                           >
                             <ArrowUpIcon size={15} aria-hidden />
                           </button>
@@ -585,7 +619,7 @@ export function Course() {
                             onClick={() => void bridge.move_queued?.(item.id, "down")}
                             aria-label={t("dash.move_down")}
                             title={t("dash.move_down")}
-                            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-control border border-divider text-muted hover:border-strong hover:text-text"
+                            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-control border border-divider text-muted hover:border-line-hover hover:text-text"
                           >
                             <ArrowDownIcon size={15} aria-hidden />
                           </button>
@@ -729,7 +763,7 @@ export function Course() {
               onChange={(e) => setBatchText(e.target.value)}
               placeholder={t("dash.batch_placeholder")}
               aria-label={t("dash.batch_placeholder")}
-              className="w-full rounded-control border border-divider bg-surface p-3 font-mono text-caption text-text placeholder:text-muted/70 focus:border-accent"
+              className="w-full rounded-control border border-divider bg-surface p-3 font-mono text-caption text-text placeholder:text-muted focus:border-accent"
             />
             <div className="flex items-center justify-end gap-2">
               <Button variant="secondary" disabled={batchBusy} onClick={() => setBatchOpen(false)}>
@@ -754,6 +788,15 @@ export function Course() {
           void bridge.clear_history?.();
         }}
         onKeep={() => setAskClear(false)}
+      />
+      <Dialog
+        open={askSignOut}
+        title={t("dialog.sign_out_title")}
+        body={t("dialog.sign_out_body")}
+        confirm={t("dialog.sign_out_confirm")}
+        keep={t("dialog.sign_out_keep")}
+        onConfirm={() => void signOut()}
+        onKeep={() => setAskSignOut(false)}
       />
     </main>
   );
@@ -1081,44 +1124,48 @@ function CourseOptions({
         </section>
 
         <div className="flex flex-col gap-5">
-          <fieldset className="card-panel flex flex-col gap-3 p-4">
-            <legend className="px-1 font-medium text-heading">{t("course.save_label")}</legend>
-            <Checkbox
-              checked={options.save_videos}
-              onChange={(on) => set({ save_videos: on })}
-              label={t("course.save_videos")}
-            />
-            <Checkbox
-              checked={options.save_captions}
-              onChange={(on) => set({ save_captions: on })}
-              label={t("course.save_captions")}
-            />
-            {options.save_captions && course.caption_languages.length > 0 && (
-              <div className="pl-8">
-                <Select
-                  label={t("course.captions_language")}
-                  value={options.caption_language ?? course.caption_languages[0].code}
-                  onChange={(value) => set({ caption_language: value })}
-                  options={[
-                    ...(course.caption_languages.length > 1 ? [{ value: "all", label: t("course.captions_all") }] : []),
-                    ...course.caption_languages.map((language) => ({
-                      value: language.code,
-                      label: languageName(language.code, language.label),
-                    })),
-                  ]}
-                />
-              </div>
-            )}
-            <Checkbox
-              checked={options.save_files}
-              onChange={(on) => set({ save_files: on })}
-              label={t("course.save_files")}
-            />
-            <Checkbox
-              checked={options.save_quizzes}
-              onChange={(on) => set({ save_quizzes: on })}
-              label={t("course.save_quizzes")}
-            />
+          <fieldset className="flex flex-col">
+            <legend className="mb-2 font-medium text-heading">{t("course.save_label")}</legend>
+            <div className="card-panel flex flex-col gap-1 px-4 py-2">
+              <Checkbox
+                checked={options.save_videos}
+                onChange={(on) => set({ save_videos: on })}
+                label={t("course.save_videos")}
+              />
+              <Checkbox
+                checked={options.save_captions}
+                onChange={(on) => set({ save_captions: on })}
+                label={t("course.save_captions")}
+              />
+              {options.save_captions && course.caption_languages.length > 0 && (
+                <div className="pl-8">
+                  <Select
+                    label={t("course.captions_language")}
+                    value={options.caption_language ?? course.caption_languages[0].code}
+                    onChange={(value) => set({ caption_language: value })}
+                    options={[
+                      ...(course.caption_languages.length > 1
+                        ? [{ value: "all", label: t("course.captions_all") }]
+                        : []),
+                      ...course.caption_languages.map((language) => ({
+                        value: language.code,
+                        label: languageName(language.code, language.label),
+                      })),
+                    ]}
+                  />
+                </div>
+              )}
+              <Checkbox
+                checked={options.save_files}
+                onChange={(on) => set({ save_files: on })}
+                label={t("course.save_files")}
+              />
+              <Checkbox
+                checked={options.save_quizzes}
+                onChange={(on) => set({ save_quizzes: on })}
+                label={t("course.save_quizzes")}
+              />
+            </div>
           </fieldset>
 
           {options.save_videos && (

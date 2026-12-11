@@ -61,11 +61,17 @@ def check_for_update(
     *,
     fetch: Callable[[str, float], dict] = _fetch_latest_json,
     timeout: float = 5.0,
+    raise_errors: bool = False,
 ) -> dict | None:
-    """Return update metadata {'version', 'url', 'installer_url', 'checksums_url'} if a newer release exists."""
+    """Return update metadata {'version', 'url', 'installer_url', 'checksums_url'} if a newer release exists.
+
+    With raise_errors, a network or API failure is raised instead of read as "no update", for a check the user asked
+    for (About > Check for updates), where "you're up to date" would be wrong."""
     try:
         release = fetch(current_version, timeout)
     except Exception:
+        if raise_errors:
+            raise
         logger.debug("Update check skipped", exc_info=True)
         return None
     if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):

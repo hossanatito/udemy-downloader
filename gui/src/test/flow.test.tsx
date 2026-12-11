@@ -228,4 +228,57 @@ describe("the app", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull());
   });
+
+  it("checks this computer on the first run, with a link for each missing item", async () => {
+    open("&scenario=first-run-missing");
+    expect(await screen.findByRole("heading", { name: "Before you start", level: 1 })).toBeTruthy();
+    await screen.findByText(
+      "Some things are missing. Install them from the links, then press Check again.",
+      undefined,
+      LONG,
+    );
+    expect(screen.getByRole("button", { name: "Get it: FFmpeg" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Website: aria2" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Website: Python" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await screen.findByText("Everything is ready.", undefined, LONG);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Sign in", level: 1 });
+  });
+
+  it("signs out from the dashboard and forgets the sign in", async () => {
+    open();
+    await signIn();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign out?" });
+    // the safe choice is the default
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Stay signed in" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
+    await screen.findByRole("heading", { name: "Sign in", level: 1 }, LONG);
+    expect(screen.queryByText("Maren Okafor")).toBeNull();
+  });
+
+  it("checks for updates from About", async () => {
+    open("&scenario=update");
+    await screen.findByRole("heading", { name: "Sign in", level: 1 });
+    fireEvent.click(screen.getByRole("button", { name: /^About/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check for updates" }));
+    await screen.findByText("Version 2.0.0 is available.", undefined, LONG);
+    expect(screen.getByRole("button", { name: "Install update" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Release notes/ })).toBeTruthy();
+  });
+
+  it("shows the player's controls below the video", async () => {
+    open("&step=done");
+    await screen.findByRole("heading", { name: "Done", level: 1 }, LONG);
+    fireEvent.click(screen.getByRole("button", { name: /^Library/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Watch" }));
+    expect(await screen.findByRole("button", { name: "Play" }, LONG)).toBeTruthy();
+    expect(screen.getByRole("slider", { name: "Position in the video" })).toBeTruthy();
+    expect(screen.getByRole("slider", { name: "Volume" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Full screen" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Captions" }).getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector("video")?.hasAttribute("controls")).toBe(false);
+  }, 20000);
 });
