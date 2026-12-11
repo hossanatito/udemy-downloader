@@ -578,7 +578,7 @@ export function Course() {
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
                         <span className="font-mono tabular-nums">
                           {item.status === "ready"
-                            ? `${liveTotal} lectures`
+                            ? `${liveTotal} ${liveTotal === 1 ? "lecture" : "lectures"}`
                             : t("download.overall", { done: liveDone, total: liveTotal })}
                         </span>
                         {item.run_bytes > 0 && (

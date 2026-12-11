@@ -326,7 +326,7 @@ export function Library() {
                       </div>
                     )}
                     <div className="absolute right-2.5 bottom-2.5 rounded-full bg-black/75 px-2.5 py-0.5 font-mono text-[11px] font-medium text-white tabular-nums">
-                      {course.lecture_count} lectures
+                      {course.lecture_count} {course.lecture_count === 1 ? "lecture" : "lectures"}
                     </div>
                   </button>
 

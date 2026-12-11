@@ -17,6 +17,10 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+-   The Library listed each chapter folder of a downloaded course as a course of its own (for example "Scripting in
+    Postman" next to "Mastering Postman"). Folders inside a tracked course, numbered "01 - ..." chapter folders, and
+    an added folder that is itself one course are now always read as one course with its chapters.
+-   "1 lectures" now reads "1 lecture" on Library cards and the Courses list.
 -   The Library player's controls were cut off: the video stage shrank inside its scrolling column and clipped the
     bottom of the video, where the built-in controls sit. The player now has its own control bar that is always shown
     below the picture (play and pause, 10 second skips, time, seek bar, volume, captions, mini player, full screen),
