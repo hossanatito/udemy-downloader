@@ -24,6 +24,9 @@
   --color-disabled: var(--text-disabled);
   --color-divider: var(--divider);
   --color-strong: var(--border-strong);
+  --color-line: var(--border);
+  --color-panel: var(--panel);
+  --color-line-hover: var(--border-hover);
   --color-track: var(--track);
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
@@ -84,6 +87,13 @@ textarea,
   box-shadow: var(--focus-ring);
 }
 
+/* text fields already turn their border to the accent on focus; a faint halo is enough beside it */
+input:not([type="checkbox"], [type="radio"], [type="range"]):focus-visible,
+textarea:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 22%, transparent);
+}
+
 /* the window never scrolls as a page; each step scrolls its own content */
 #root {
   overflow: hidden;
@@ -105,42 +115,36 @@ textarea,
   animation: screen-enter 180ms var(--ease) both;
 }
 
-/* subtle surface elevation that respects light and dark themes */
+/* Panels: a soft hairline and, in light, a faint tinted lift. No glows, no gradients. */
 .card-panel {
   background: var(--surface);
   border: 1px solid var(--divider);
   border-radius: var(--radius-panel);
 }
 
-:root[data-theme="light"] .card-elevated {
-  background: #ffffff;
+.card-elevated {
+  background: var(--panel);
   border: 1px solid var(--divider);
   border-radius: var(--radius-panel);
-  box-shadow:
-    0 1px 2px rgb(9 9 11 / 0.04),
-    0 4px 12px -4px rgb(9 9 11 / 0.06);
+  box-shadow: var(--shadow-soft);
 }
 
-:root[data-theme="dark"] .card-elevated {
-  background: var(--surface);
+/* The framed main canvas beside the sidebar */
+.workspace-canvas {
+  background: var(--panel);
   border: 1px solid var(--divider);
-  border-radius: var(--radius-panel);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  box-shadow: var(--shadow-soft);
 }
 
-/* Framed main canvas: subtle emerald top-right ambient wash in dark mode, clean crisp panel in light mode */
-:root[data-theme="dark"] .workspace-canvas {
-  background: radial-gradient(ellipse 68% 42% at 88% 0%, oklch(30% 0.065 166 / 0.34), transparent 68%), var(--bg);
-  border: 1px solid var(--divider);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+:root,
+:root[data-theme="light"] {
+  --panel: #fdfdfd;
+  --shadow-soft: 0 1px 2px rgb(24 24 27 / 0.03), 0 8px 24px -12px rgb(24 24 27 / 0.08);
 }
 
-:root[data-theme="light"] .workspace-canvas {
-  background: #ffffff;
-  border: 1px solid var(--divider);
-  box-shadow:
-    0 1px 2px rgb(9 9 11 / 0.03),
-    0 6px 20px -8px rgb(9 9 11 / 0.06);
+:root[data-theme="dark"] {
+  --panel: oklch(16.5% 0.005 285.9);
+  --shadow-soft: inset 0 1px 0 rgb(255 255 255 / 0.03);
 }
 
 /* Subtle desktop scrollbars inside scrolling regions */
@@ -154,12 +158,12 @@ textarea,
 }
 
 .scroll-region::-webkit-scrollbar-thumb {
-  background: var(--divider);
+  background: var(--border);
   border-radius: 9999px;
 }
 
 .scroll-region::-webkit-scrollbar-thumb:hover {
-  background: var(--border-strong);
+  background: var(--border-hover);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -172,6 +176,61 @@ textarea,
 }
 
 dialog::backdrop {
-  background: rgb(9 9 11 / 0.48);
-  backdrop-filter: blur(2px);
+  background: rgb(9 9 11 / 0.4);
+}
+
+/* The player's seek and volume sliders: a thin rounded track filled up to --fill, with a small round thumb */
+.player-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.player-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(to right, var(--emerald-400) var(--fill, 0%), rgb(255 255 255 / 0.18) var(--fill, 0%));
+}
+
+.player-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 9999px;
+  background: var(--zinc-50);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+  transition: transform 150ms var(--ease);
+}
+
+.player-range:hover::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+.player-range:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.player-range::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.18);
+}
+
+.player-range::-moz-range-progress {
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--emerald-400);
+}
+
+.player-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--zinc-50);
 }

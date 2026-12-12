@@ -35,6 +35,7 @@ export type Settings = {
   player_autoplay?: boolean;
   extra_library_folders?: string[];
   theme: Theme;
+  onboarded?: boolean;
 };
 
 export type Browser = { id: string; name: string; installed: boolean; recommended: boolean };
@@ -251,6 +252,15 @@ export type About = {
   }[];
 };
 
+export type Prerequisite = {
+  id: string;
+  name: string;
+  ok: boolean;
+  detail: string;
+  required: boolean;
+  url: string | null;
+};
+
 export type UpdateInfo = { version: string; url: string; installer_url?: string; checksums_url?: string };
 
 // every method returns a promise: pywebview's js_api calls are asynchronous
@@ -323,6 +333,9 @@ export interface Bridge {
   open_log_folder(): Promise<void>;
   copy_details(): Promise<{ text: string }>;
   check_update?(): Promise<UpdateInfo | null>;
+  check_update_now?(): Promise<{ ok: true; current: string; update: UpdateInfo | null } | Failed>;
+  sign_out?(): Promise<{ ok: true; settings: Settings } | Failed>;
+  check_prerequisites?(): Promise<{ ready: boolean; items: Prerequisite[] }>;
   install_update?(
     installer_url?: string | null,
     checksums_url?: string | null,

@@ -199,7 +199,7 @@ export function CommandPalette() {
             }}
             placeholder={t("palette.placeholder")}
             aria-label={t("palette.placeholder")}
-            className="min-w-0 flex-1 bg-transparent text-[15px] text-text placeholder:text-muted/70 focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent text-[15px] text-text placeholder:text-muted focus:outline-none"
           />
           <button
             type="button"

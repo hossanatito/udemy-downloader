@@ -10,6 +10,9 @@
 //   offline         the connection drops for a few seconds in the middle of the download
 //   run-error       the download stops with an unexpected error
 //   empty-folder    choosing a folder is cancelled
+//   first-run       the welcome screen (prerequisites check) opens before Sign in
+//   first-run-missing  the same, with FFmpeg missing until Check again
+//   update          a newer version is available
 // ?speed=4 makes everything four times faster, ?step=course|download|done starts further in (see App.tsx).
 
 import type {
@@ -200,7 +203,9 @@ export function createMockBridge(): Bridge {
     player_autoplay: true,
     extra_library_folders: [],
     theme: "system",
+    onboarded: !scenario.startsWith("first-run"),
   };
+  let prerequisiteChecks = 0;
   let signInAttempts = 0;
   let signedIn = false;
   let running = false;
@@ -216,7 +221,7 @@ export function createMockBridge(): Bridge {
       timestamp: "12:00:00",
       level: "INFO",
       logger: "udemy-downloader.gui",
-      message: "YouDemall Offline 1.6.0 started",
+      message: "YouDemall Offline 1.7.0 started",
     },
   ];
   const watchProgress: Record<
@@ -228,6 +233,42 @@ export function createMockBridge(): Bridge {
       watched: string[];
     }
   > = {};
+  // ?scenario=library: a filled library with courses in every progress state
+  if (scenario === "library") {
+    const now = Date.now();
+    const seeds: [string, string, number][] = [
+      ["bookbinding-by-hand", "Bookbinding by Hand: Coptic and Japanese Stab Stitch", 5],
+      ["field-recording", "Field Recording for Beginners", 13],
+      ["linocut-printmaking", "Linocut Printmaking from Sketch to Print", 9],
+      ["sourdough-at-home", "Sourdough at Home", 0],
+    ];
+    seeds.forEach(([id, title, watched], i) => {
+      history.push({
+        id,
+        url: `https://www.udemy.com/course/${id}/`,
+        title,
+        image: null,
+        folder: `C:\\Users\\you\\Videos\\Udemy\\${title}`,
+        status: "finished",
+        total_lectures: 13,
+        downloaded: 13,
+        already_present: 0,
+        protected: 0,
+        failed: 0,
+        run_bytes: (380 + i * 140) * 1024 * 1024,
+        added_at: now - (i + 2) * 86_400_000,
+        updated_at: now - (i + 2) * 86_400_000,
+      });
+      if (watched > 0) {
+        watchProgress[id] = {
+          last_lecture: null,
+          last_watched_at: now - (i + 1) * 3_600_000,
+          positions: {},
+          watched: Array.from({ length: watched }, (_, n) => `lecture-${n + 1}`),
+        };
+      }
+    });
+  }
   const notesByCourse: Record<
     string,
     Record<string, { id: string; timestamp: number; text: string; created_at: number }[]>
@@ -436,15 +477,11 @@ export function createMockBridge(): Bridge {
   }
 
   function mockLibrary(): LibraryCourse[] {
-    const prog = watchProgress["watercolour-first-wash"] ?? {
-      last_lecture: null,
-      last_watched_at: 0,
-      positions: {},
-      watched: [],
-    };
+    const blank = { last_lecture: null, last_watched_at: 0, positions: {}, watched: [] as string[] };
     return history
       .filter((item) => item.status === "finished" || item.downloaded > 0)
-      .map((item) => ({
+      .map((item) => ({ item, prog: watchProgress[item.id] ?? blank }))
+      .map(({ item, prog }) => ({
         id: item.id,
         title: item.title,
         url: item.url,
@@ -495,7 +532,7 @@ export function createMockBridge(): Bridge {
     async get_state(): Promise<AppState> {
       await wait(150);
       return {
-        version: "1.6.1",
+        version: "1.7.0",
         settings,
         browsers: [
           { id: "firefox", name: "Firefox", installed: true, recommended: true },
@@ -699,7 +736,8 @@ export function createMockBridge(): Bridge {
       return { ok: true as const, progress: next };
     },
     async get_media_url(path) {
-      return { ok: true as const, url: path };
+      // a same-origin address, so a screenshot script can serve a sample file for it
+      return { ok: true as const, url: `/mock-media/${encodeURIComponent(path.split("\\").pop() ?? path)}` };
     },
     async get_transcript() {
       return {
@@ -802,7 +840,7 @@ export function createMockBridge(): Bridge {
     },
     async about(): Promise<About> {
       return {
-        version: "1.6.1",
+        version: "1.7.0",
         log_folder: "C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\logs",
         tools: [
           {
@@ -837,9 +875,89 @@ export function createMockBridge(): Bridge {
     async open_log_folder() {},
     async copy_details() {
       const text =
-        "YouDemall Offline 1.6.1\nLog file: C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\logs\\2026-12-09-10-41-07.log";
+        "YouDemall Offline 1.7.0\nLog file: C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\logs\\2026-12-09-10-41-07.log";
       await navigator.clipboard?.writeText(text).catch(() => undefined);
       return { text };
+    },
+    async check_update_now() {
+      await wait(900);
+      const update =
+        scenario === "update"
+          ? { version: "2.0.0", url: "https://github.com/hossanatito/udemy-downloader/releases/latest" }
+          : null;
+      return { ok: true as const, current: "1.7.0", update };
+    },
+    async sign_out() {
+      await wait(400);
+      if (running) return failure("sign_out_busy");
+      signedIn = false;
+      settings = { ...settings, browser: null, cookies_file: null };
+      pushLog("INFO", "Signed out: the saved sign in was cleared");
+      return { ok: true as const, settings };
+    },
+    async check_prerequisites() {
+      await wait(900);
+      prerequisiteChecks++;
+      const ffmpegMissing = scenario === "first-run-missing" && prerequisiteChecks === 1;
+      const items = [
+        {
+          id: "python",
+          name: "Python",
+          ok: true,
+          detail: "3.13.1, built into the app",
+          required: true,
+          url: "https://www.python.org/downloads/",
+        },
+        {
+          id: "ffmpeg",
+          name: "FFmpeg",
+          ok: !ffmpegMissing,
+          detail: ffmpegMissing ? "Not found" : "8.1.2, built into the app",
+          required: true,
+          url: "https://ffmpeg.org/download.html",
+        },
+        {
+          id: "aria2c",
+          name: "aria2",
+          ok: true,
+          detail: "1.37.0, built into the app",
+          required: true,
+          url: "https://github.com/aria2/aria2/releases/latest",
+        },
+        {
+          id: "ytdlp",
+          name: "yt-dlp",
+          ok: true,
+          detail: "2026.11.27, built into the app",
+          required: true,
+          url: "https://github.com/yt-dlp/yt-dlp/releases/latest",
+        },
+        {
+          id: "browser",
+          name: "A supported web browser",
+          ok: true,
+          detail: "Firefox, Microsoft Edge, Google Chrome",
+          required: true,
+          url: "https://www.mozilla.org/firefox/new/",
+        },
+        {
+          id: "internet",
+          name: "Internet connection",
+          ok: true,
+          detail: "Udemy can be reached",
+          required: true,
+          url: null,
+        },
+        {
+          id: "disk",
+          name: "Free disk space",
+          ok: true,
+          detail: `214.6 GB free in ${settings.folder}`,
+          required: false,
+          url: null,
+        },
+      ];
+      return { ready: items.every((item) => !item.required || item.ok), items };
     },
     async check_update() {
       if (scenario === "update") {

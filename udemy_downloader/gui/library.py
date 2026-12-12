@@ -39,6 +39,18 @@ def _natural_key(text: str) -> list[int | str]:
     return [int(part) if part.isdigit() else part.lower() for part in _NATURAL_SPLIT_RE.split(text)]
 
 
+# the downloader names chapter folders "01 - Introduction" (parser.py)
+_CHAPTER_FOLDER_RE = re.compile(r"^\d+\s*-\s+\S")
+
+
+def _looks_like_course(folder: Path) -> bool:
+    """A folder whose subfolders are numbered chapters, as the downloader writes a course."""
+    try:
+        return any(child.is_dir() and _CHAPTER_FOLDER_RE.match(child.name) for child in folder.iterdir())
+    except OSError:
+        return False
+
+
 def _pretty_folder_name(name: str) -> str:
     cleaned = re.sub(r"^\d+\s*-\s*", "", name).strip()
     if "-" in cleaned and " " not in cleaned:
@@ -591,23 +603,46 @@ def scan_library(
             seen.add(resolved)
             candidate_dirs.append(resolved)
 
+    course_folders = set(history_by_folder)
+
+    def inside_a_course(path: Path) -> bool:
+        """A chapter (or deeper) folder of a known course, which must never become a course of its own."""
+        return any(path != course and path.is_relative_to(course) for course in course_folders)
+
     for root in roots:
         if not root.is_dir():
+            continue
+        try:
+            root = root.resolve()
+        except OSError:
+            continue
+        if inside_a_course(root):
+            continue
+        # A root that is itself a course (a tracked course folder, or an added folder holding "01 - ..." chapter
+        # folders) is one course; its subfolders are its chapters, not more courses.
+        if root in course_folders or _looks_like_course(root):
+            course_folders.add(root)
+            if root not in seen:
+                seen.add(root)
+                candidate_dirs.append(root)
             continue
         try:
             children = sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: _natural_key(p.name))
         except OSError:
             continue
         for child in children:
-            if child.name.startswith("."):
+            if child.name.startswith(".") or _CHAPTER_FOLDER_RE.match(child.name):
                 continue
             try:
                 resolved = child.resolve()
             except OSError:
                 continue
-            if resolved not in seen:
+            if resolved not in seen and not inside_a_course(resolved):
                 seen.add(resolved)
                 candidate_dirs.append(resolved)
+
+    # an added folder found above can still sit inside another course found the same way
+    candidate_dirs = [folder for folder in candidate_dirs if not inside_a_course(folder)]
 
     courses: list[dict] = []
     for folder in candidate_dirs:

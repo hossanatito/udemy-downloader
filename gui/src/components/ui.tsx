@@ -7,15 +7,17 @@ import type { BridgeError } from "../bridge/types";
 import { errorText } from "../copy";
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "secondary" | "link";
+  variant?: "primary" | "secondary" | "ghost" | "link";
   icon?: Icon;
 };
 
 export function Button({ variant = "secondary", icon: IconShown, className = "", children, ...props }: ButtonProps) {
   const look = {
     primary:
-      "h-10 px-4 rounded-control bg-accent text-on-accent shadow-[0_1px_2px_rgb(9_9_11/0.12)] hover:-translate-y-px hover:brightness-110 active:translate-y-0",
-    secondary: "h-10 px-4 rounded-control border border-strong bg-bg text-text hover:bg-surface active:translate-y-px",
+      "h-10 px-4 rounded-control bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.12)] hover:brightness-[1.06] active:scale-[0.98]",
+    secondary:
+      "h-10 px-4 rounded-control border border-line bg-panel text-text hover:border-line-hover hover:bg-surface active:scale-[0.98]",
+    ghost: "h-10 px-3 rounded-control text-muted hover:bg-surface hover:text-text active:scale-[0.98]",
     link: "min-h-10 px-1.5 -mx-1.5 rounded-control text-accent-text underline-offset-4 hover:underline",
   }[variant];
   return (
@@ -24,7 +26,7 @@ export function Button({ variant = "secondary", icon: IconShown, className = "",
       className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap font-medium transition duration-150 ease-token disabled:pointer-events-none disabled:opacity-50 ${look} ${className}`}
       {...props}
     >
-      {IconShown && <IconShown size={18} aria-hidden />}
+      {IconShown && <IconShown size={16} aria-hidden />}
       {children}
     </button>
   );
@@ -58,7 +60,7 @@ export function Checkbox({
           ref={ref}
           type="checkbox"
           aria-describedby={describedBy}
-          className="peer size-5 cursor-pointer appearance-none rounded-[6px] border border-strong bg-bg transition duration-150 ease-token hover:border-accent checked:border-accent checked:bg-accent"
+          className="peer size-5 cursor-pointer appearance-none rounded-[6px] border-[1.5px] border-strong bg-bg transition duration-150 ease-token hover:border-accent checked:border-accent checked:bg-accent"
           checked={checked}
           disabled={disabled}
           onChange={(event) => onChange(event.target.checked)}
@@ -95,7 +97,7 @@ export function Select<T extends string>({
       <select
         aria-label={label}
         aria-describedby={describedBy}
-        className="h-10 w-full cursor-pointer appearance-none rounded-control border border-strong bg-bg pr-10 pl-3 text-text transition-colors duration-150 ease-token hover:bg-surface"
+        className="h-10 w-full cursor-pointer appearance-none rounded-control border border-line bg-panel pr-10 pl-3 text-text transition-colors duration-150 ease-token hover:border-line-hover"
         value={value}
         onChange={(event) => onChange(event.target.value as T)}
       >
@@ -166,7 +168,7 @@ export function ProgressBar({ value, label, thin }: { value: number | null; labe
 export function ErrorMessage({ error, onAction }: { error: BridgeError; onAction?: () => void }) {
   const text = errorText(error);
   return (
-    <div role="alert" className="flex gap-3 rounded-panel border border-danger/20 bg-danger-soft p-4 text-text">
+    <div role="alert" className="flex gap-3 rounded-panel border border-danger/15 bg-danger-soft p-4 text-text">
       <WarningCircleIcon size={22} weight="fill" aria-hidden className="mt-px shrink-0 text-danger" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="font-semibold text-danger">{text.what}</p>
@@ -233,7 +235,7 @@ export function Dialog({
         event.preventDefault();
         onKeep();
       }}
-      className="m-auto w-[440px] max-w-[calc(100vw-48px)] rounded-panel border border-divider bg-surface p-6 text-text shadow-[0_20px_56px_rgb(9_9_11/0.28)]"
+      className="m-auto w-[440px] max-w-[calc(100vw-48px)] rounded-panel border border-divider bg-panel p-6 text-text shadow-[0_24px_64px_-16px_rgb(9_9_11/0.35)]"
     >
       <h2 id={titleId} className="font-semibold tracking-[-0.01em] text-heading">
         {title}
@@ -249,7 +251,7 @@ export function Dialog({
           type="button"
           autoFocus
           onClick={onKeep}
-          className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-control bg-accent px-4 whitespace-nowrap font-medium text-on-accent shadow-[0_1px_2px_rgb(9_9_11/0.12)] transition duration-150 ease-token hover:-translate-y-px hover:brightness-110 active:translate-y-0 disabled:pointer-events-none disabled:opacity-50"
+          className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-control bg-accent px-4 whitespace-nowrap font-medium text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.12)] transition duration-150 ease-token hover:brightness-[1.06] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50"
         >
           {keep}
         </button>
@@ -273,14 +275,14 @@ export function Screen({
   return (
     <>
       {top && (
-        <div className="border-b border-divider bg-bg">
+        <div className="border-b border-divider">
           <div className="mx-auto w-full max-w-[1040px] px-4 pt-5 pb-5 sm:px-8 sm:pt-6 sm:pb-5">{top}</div>
         </div>
       )}
       <main aria-label={label} className="min-h-0 flex-1 overflow-y-auto">
         <div className="screen-enter mx-auto w-full max-w-[1040px] px-4 py-6 sm:px-8 sm:py-8">{children}</div>
       </main>
-      <footer className="border-t border-divider bg-bg">
+      <footer className="border-t border-divider">
         <div className="mx-auto flex w-full max-w-[1040px] flex-wrap items-center gap-3 px-4 py-3.5 sm:px-8">
           {footer}
         </div>

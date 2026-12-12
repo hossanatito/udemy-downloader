@@ -80,6 +80,56 @@ def test_scan_library_discovers_chapters_videos_and_captions(tmp_path):
     assert lecture["captions"][0]["lang"] == "en"
 
 
+def _course(folder, chapters):
+    for chapter, lectures in chapters.items():
+        (folder / chapter).mkdir(parents=True)
+        for lecture in lectures:
+            (folder / chapter / f"{lecture}.mp4").write_bytes(b"fake-video-bytes")
+    return folder
+
+
+def test_chapter_folders_never_show_as_courses_of_their_own(tmp_path):
+    # the bridge passes each tracked course folder as a root too, so the media server can serve it
+    root = tmp_path / "Videos"
+    postman = _course(
+        root / "mastering-postman",
+        {"01 - Scripting in Postman": ["001 Intro", "002 Tests"], "02 - Working with Collection": ["001 Runs"]},
+    )
+    other = _course(root / "sketching", {"01 - Lines": ["001 Pencil"]})
+    history = [{"id": "postman", "title": "Mastering Postman", "folder": str(postman)}]
+
+    courses = scan_library([root, postman], history, {})
+
+    assert sorted(course["title"] for course in courses) == ["Mastering Postman", "sketching"]
+    postman_course = next(course for course in courses if course["id"] == "postman")
+    assert [chapter["title"] for chapter in postman_course["chapters"]] == [
+        "Scripting in Postman",
+        "Working with Collection",
+    ]
+    assert postman_course["lecture_count"] == 3
+    assert next(course for course in courses if course["title"] == "sketching")["lecture_count"] == 1
+    assert other.is_dir()
+
+
+def test_an_added_folder_that_is_one_course_shows_as_one_course(tmp_path):
+    course_dir = _course(tmp_path / "Downloads" / "api-testing", {"01 - Basics": ["001 A"], "02 - Auth": ["001 B"]})
+
+    courses = scan_library([course_dir], [], {})
+
+    assert len(courses) == 1
+    assert courses[0]["title"] == "Api Testing"
+    assert courses[0]["lecture_count"] == 2
+
+
+def test_a_course_folder_used_as_the_download_folder_is_still_one_course(tmp_path):
+    course_dir = _course(tmp_path / "postman", {"01 - Basics": ["001 A"], "02 - Auth": ["001 B"]})
+    history = [{"id": "postman", "title": "Postman", "folder": str(course_dir)}]
+
+    courses = scan_library([course_dir, course_dir / "01 - Basics"], history, {})
+
+    assert [course["title"] for course in courses] == ["Postman"]
+
+
 def test_scan_library_indexes_html_articles_resources_and_transcript_search(tmp_path):
     root = tmp_path / "Videos"
     course_dir = root / "docker-deep-dive"

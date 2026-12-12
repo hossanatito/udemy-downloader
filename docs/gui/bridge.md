@@ -30,6 +30,7 @@ page as `window.pywebview.api`. This page is the contract between the two. The T
 | `reset_settings()` | `{settings, rejected}` | Keeps the browser and cookies file. |
 | `choose_cookies_file()` | path or `null` | The file dialog. |
 | `check_sign_in(browser, cookies_file?)` | `{ok: true, name}` or failure | `browser` is a browser id, or `"file"` with `cookies_file`. Remembers the browser that worked. |
+| `sign_out()` | `{ok: true, settings}` or failure `sign_out_busy` | Forgets the sign in: the session and its cookies in memory, the app's own `cookies.txt` copy, and the browser or cookies file in settings. The browser itself is untouched. Refused while a download runs or waits. |
 | `load_course(url)` | `{ok: true, course}` or failure | Needs a sign in first. |
 | `choose_folder()` | `{folder, free}` or `null` | `null` when the dialog is cancelled. |
 | `free_space(folder)` | `{free}` | Bytes free on the folder's drive, or `null`. |
@@ -45,6 +46,8 @@ page as `window.pywebview.api`. This page is the contract between the two. The T
 | `open_log_folder()` | nothing | |
 | `copy_details()` | `{text}` | Copies the app version and the log file's path. |
 | `check_update()` | `{version, url}` or `null` | Checks GitHub Releases once for a newer version (never installs automatically). |
+| `check_update_now()` | `{ok: true, current, update}` or failure | The About screen's Check for updates. `update` is `{version, url, installer_url?, checksums_url?}` or `null`; unlike `check_update()`, a failed check is reported instead of read as "no update". |
+| `check_prerequisites()` | `{ready, items: [{id, name, ok, detail, required, url}]}` | The first-run Welcome screen: Python, FFmpeg, aria2, yt-dlp, a supported browser, the connection to Udemy and free disk space, each with where to get it. `ready` is true when every required item is found. Finishing the screen saves `onboarded: true` in settings. |
 | `close_window()` | nothing | Only in the app (not the mock): stops any download and closes. |
 
 ### Shapes

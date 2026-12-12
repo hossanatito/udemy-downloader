@@ -19,8 +19,10 @@ in Settings. The whole window uses one theme.
 | `--text` | zinc-900 `#18181b` | zinc-100 `#f4f4f5` | Body text |
 | `--text-muted` | zinc-600 `#52525c` | zinc-400 `#9f9fa9` | Helper text, sizes, secondary lines |
 | `--text-disabled` | zinc-400 `#9f9fa9` | zinc-600 `#52525c` | Disabled controls (exempt from contrast rules) |
-| `--divider` | zinc-200 `#e4e4e7` | zinc-800 `#27272a` | Lines between groups (decorative) |
-| `--border-strong` | zinc-500 `#71717b` | zinc-500 `#71717b` | Outlines of fields, checkboxes and secondary buttons |
+| `--divider` | zinc-950 at 7% | zinc-50 at 7% | Hairlines between groups (decorative) |
+| `--border` | zinc-950 at 12% | zinc-50 at 11% | Soft outlines of fields, secondary buttons and cards |
+| `--border-hover` | zinc-950 at 22% | zinc-50 at 20% | The same outlines on hover |
+| `--border-strong` | zinc-500 `#71717b` | zinc-500 `#71717b` | Checkboxes and radios, which need 3:1 to be seen |
 | `--track` | zinc-200 `#e4e4e7` | zinc-800 `#27272a` | Progress bar background |
 | `--accent` | emerald-700 `#007a55` | emerald-400 `#00d492` | Primary button, progress fill, checked boxes, focus ring |
 | `--on-accent` | zinc-50 `#fafafa` | zinc-950 `#09090b` | Text on the primary button |

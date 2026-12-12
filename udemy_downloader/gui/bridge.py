@@ -10,13 +10,17 @@ with an underscore are hidden from the page (pywebview doesn't expose them).
 """
 
 import base64
+import functools
 import json
 import logging
 import os
+import platform
 import queue
 import re
 import shutil
 import socket
+import subprocess
+import sys
 import threading
 import time
 import zipfile
@@ -30,7 +34,7 @@ from pathvalidate import sanitize_filename
 
 from udemy_downloader.config import DownloadConfig
 from udemy_downloader.constants import LOGGER_NAME
-from udemy_downloader.control import RunControl
+from udemy_downloader.control import NO_WINDOW, RunControl
 from udemy_downloader.errors import Cancelled
 from udemy_downloader.events import Activity, Event, FileProgress, LectureFinished, LectureStarted, RunFinished
 from udemy_downloader.gui import APP_NAME
@@ -56,7 +60,7 @@ from udemy_downloader.utils import deEmojify, is_downloaded
 
 logger = logging.getLogger(f"{LOGGER_NAME}.gui")
 
-VERSION = "1.6.1"
+VERSION = "1.7.0"
 # at most this many batches of events a second reach the page
 EVENTS_PER_SECOND = 10
 LOGS_KEPT = 20
@@ -300,6 +304,40 @@ def _chapter_name(title: str | None) -> str:
     return re.sub(r"^\d+ - ", "", title or "")
 
 
+def _tool_version(path: str, argument: str) -> str | None:
+    """The version a program reports, or None if it can't be found or run."""
+    executable = path if Path(path).is_file() else shutil.which(path)
+    if not executable:
+        return None
+    try:
+        result = subprocess.run(
+            [executable, argument],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            creationflags=NO_WINDOW,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    first = ((result.stdout or result.stderr).strip().splitlines() or [""])[0]
+    match = re.search(r"(?:version\s+)?(\d[\w.\-]*)", first)
+    return match.group(1) if match else (first[:40] or "Found")
+
+
+def _free_space(folder: str) -> int | None:
+    """Free bytes on the drive of the folder, or of its nearest existing parent."""
+    path = Path(folder)
+    while not path.exists() and path.parent != path:
+        path = path.parent
+    try:
+        return shutil.disk_usage(path).free
+    except OSError:
+        return None
+
+
 def lecture_key(chapter_index, lecture_index) -> str:
     return f"{chapter_index}:{lecture_index}"
 
@@ -314,6 +352,7 @@ class Bridge:
         make_udemy: Callable[..., Udemy] = Udemy,
         online: Callable[[], bool] = check_online,
         update_checker: Callable[[str], dict | None] = check_for_update,
+        strict_update_checker: Callable[[str], dict | None] = functools.partial(check_for_update, raise_errors=True),
         log_folder: Path | None = None,
         watch_interval: float = 5.0,
     ):
@@ -323,6 +362,7 @@ class Bridge:
         self._make_udemy = make_udemy
         self._online = online
         self._update_checker = update_checker
+        self._strict_update_checker = strict_update_checker
         self._watch_interval = watch_interval
         self._pump = EventPump(self._send)
         self._log = GuiLog(log_folder or data_dir() / "logs", on_entry=self._on_log_entry)
@@ -410,6 +450,42 @@ class Bridge:
         )
         logger.info("Signed in with %s (portal: %s)", browser, active_portal)
         return {"ok": True, "name": name}
+
+    def sign_out(self) -> dict:
+        """Forget the sign in: the session and its cookies in memory, the app's own cookies.txt copy, and the
+        browser or cookies file remembered in settings. The browser itself is never touched. Refused while a
+        download runs or waits, since those use the session."""
+        with self._lock:
+            if self._downloading() or self._queue:
+                return {
+                    "ok": False,
+                    "error": {"id": "sign_out_busy", "params": {}, "details": "a download is running or queued"},
+                }
+            sessions = [self._udemy, self._loaded_udemy, self._last_udemy]
+            sessions += [udemy for udemy, _course in self._courses_cache.values()]
+            self._udemy = self._loaded_udemy = self._last_udemy = None
+            self._account = None
+            self._auth_browser = None
+            self._auth_cookies_file = None
+            self._loaded_course = None
+            self._courses_cache.clear()
+            self._enrolled_cache = None
+        for udemy in sessions:
+            if udemy is None:
+                continue
+            udemy.cj = None
+            try:
+                udemy.session._session.cookies.clear()
+            except Exception:  # noqa: BLE001 - a session without a cookie jar has nothing to clear
+                pass
+        cookies_copy = data_dir() / "cookies.txt"
+        try:
+            cookies_copy.unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Couldn't delete %s", cookies_copy, exc_info=True)
+        self._store.update({"browser": None, "cookies_file": None})
+        logger.info("Signed out: the saved sign in was cleared")
+        return {"ok": True, "settings": self._store.settings.to_json()}
 
     def list_enrolled_courses(self, refresh: bool = False) -> dict:
         """Fetch all enrolled, subscription, collection, and archived Udemy courses for the signed-in account."""
@@ -663,13 +739,7 @@ class Bridge:
         return {"folder": folder, "free": self.free_space(folder)["free"]}
 
     def free_space(self, folder: str) -> dict:
-        path = Path(folder)
-        while not path.exists() and path.parent != path:
-            path = path.parent
-        try:
-            return {"free": shutil.disk_usage(path).free}
-        except OSError:
-            return {"free": None}
+        return {"free": _free_space(folder)}
 
     def open_folder(self, path: str | None = None) -> None:
         target = path or (str(self._run.course_folder) if self._run else self._store.settings.to_json()["folder"])
@@ -1374,6 +1444,93 @@ class Bridge:
 
     def check_update(self) -> dict | None:
         return self._update_checker(VERSION)
+
+    def check_update_now(self) -> dict:
+        """The check the user asks for on the About screen: unlike check_update, a failure is reported."""
+        try:
+            update = self._strict_update_checker(VERSION)
+        except Exception as error:
+            return self._fail(error)
+        logger.info("Checked for updates: %s", f"{update['version']} is available" if update else "up to date")
+        return {"ok": True, "current": VERSION, "update": update}
+
+    # --- first run ---------------------------------------------------------------------------------------------
+
+    def check_prerequisites(self) -> dict:
+        """What the app needs to run, for the welcome screen: each item found or missing, with where to get it."""
+        frozen = bool(getattr(sys, "frozen", False))
+        items = [
+            {
+                "id": "python",
+                "name": "Python",
+                "ok": sys.version_info >= (3, 11),
+                "detail": f"{platform.python_version()}" + (", built into the app" if frozen else ""),
+                "required": True,
+                "url": "https://www.python.org/downloads/",
+            }
+        ]
+        for tool_id, name, path, argument, url in (
+            ("ffmpeg", "FFmpeg", self._tools.ffmpeg, "-version", "https://ffmpeg.org/download.html"),
+            ("aria2c", "aria2", self._tools.aria2c, "--version", "https://github.com/aria2/aria2/releases/latest"),
+            ("ytdlp", "yt-dlp", self._tools.ytdlp, "--version", "https://github.com/yt-dlp/yt-dlp/releases/latest"),
+        ):
+            version = _tool_version(path, argument)
+            bundled = self._tools.folder is not None and Path(path).parent == self._tools.folder
+            items.append(
+                {
+                    "id": tool_id,
+                    "name": name,
+                    "ok": version is not None,
+                    "detail": (version + (", built into the app" if bundled else "")) if version else "Not found",
+                    "required": True,
+                    "url": url,
+                }
+            )
+        browsers = [browser for browser in list_browsers() if browser["installed"]]
+        cookies_file = self._store.settings.cookies_file
+        has_file = bool(cookies_file) and Path(cookies_file).is_file()
+        items.append(
+            {
+                "id": "browser",
+                "name": "A supported web browser",
+                "ok": bool(browsers) or has_file,
+                "detail": ", ".join(browser["name"] for browser in browsers[:3]) or "None found",
+                "required": True,
+                "url": "https://www.mozilla.org/firefox/new/",
+            }
+        )
+        online = self._online()
+        items.append(
+            {
+                "id": "internet",
+                "name": "Internet connection",
+                "ok": online,
+                "detail": "Udemy can be reached" if online else "Udemy can't be reached",
+                "required": True,
+                "url": None,
+            }
+        )
+        folder = self._store.settings.to_json()["folder"]
+        free = _free_space(folder)
+        needed = self._store.settings.min_free_mb * 1024 * 1024
+        items.append(
+            {
+                "id": "disk",
+                "name": "Free disk space",
+                "ok": free is None or free >= needed,
+                "detail": f"{free / 1024**3:.1f} GB free in {folder}" if free is not None else folder,
+                "required": False,
+                "url": None,
+            }
+        )
+        ready = all(item["ok"] for item in items if item["required"])
+        logger.info(
+            "Prerequisites %s",
+            "all found"
+            if ready
+            else "missing: " + ", ".join(item["name"] for item in items if item["required"] and not item["ok"]),
+        )
+        return {"ready": ready, "items": items}
 
     def install_update(
         self,

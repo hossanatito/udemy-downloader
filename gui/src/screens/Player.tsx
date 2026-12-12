@@ -6,14 +6,23 @@ import {
   CaretRightIcon as ChevronRight,
   CheckCircleIcon as CheckCircle2,
   ClosedCaptioningIcon as Subtitles,
+  ClockClockwiseIcon,
+  ClockCounterClockwiseIcon,
+  CornersInIcon,
+  CornersOutIcon,
   DownloadSimpleIcon,
   FileTextIcon,
   FolderOpenIcon as FolderOpen,
   MagnifyingGlassIcon,
   PaperclipIcon,
+  PauseIcon,
   PictureInPictureIcon,
   PlayCircleIcon as PlayCircle,
+  PlayIcon,
   RepeatIcon,
+  SpeakerHighIcon,
+  SpeakerLowIcon,
+  SpeakerXIcon,
   TrashIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react";
@@ -84,7 +93,13 @@ export function Player({ course }: { course: LibraryCourse }) {
   const [noteDraft, setNoteDraft] = useState("");
   const [notesExported, setNotesExported] = useState(false);
   const [watched, setWatched] = useState<Set<string>>(() => new Set(course.watched));
+  const [playing, setPlaying] = useState(false);
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const noteInputRef = useRef<HTMLInputElement | null>(null);
   const lastSavedAt = useRef<number>(0);
   const pendingSeek = useRef<number | null>(state.playerJump?.timestamp ?? null);
@@ -124,6 +139,8 @@ export function Player({ course }: { course: LibraryCourse }) {
     setLoopA(null);
     setLoopB(null);
     setCurrentTime(0);
+    setDuration(0);
+    setPlaying(false);
     void bridge.get_media_url(activeLecture.path).then((res) => {
       if (current && res.ok) setMediaUrl(res.url);
     });
@@ -220,6 +237,49 @@ export function Player({ course }: { course: LibraryCourse }) {
     if (el.paused) void el.play().catch(() => undefined);
   }
 
+  function togglePlay() {
+    const el = videoRef.current;
+    if (!el) return;
+    if (el.paused) void el.play().catch(() => undefined);
+    else el.pause();
+  }
+
+  function skip(seconds: number) {
+    const el = videoRef.current;
+    if (!el) return;
+    const end = Number.isFinite(el.duration) ? el.duration : el.currentTime + seconds;
+    el.currentTime = Math.min(end, Math.max(0, el.currentTime + seconds));
+    setCurrentTime(el.currentTime);
+  }
+
+  function changeVolume(value: number) {
+    const el = videoRef.current;
+    if (!el) return;
+    el.volume = value;
+    el.muted = value === 0;
+  }
+
+  function toggleMute() {
+    const el = videoRef.current;
+    if (!el) return;
+    if (el.muted || el.volume === 0) {
+      el.muted = false;
+      if (el.volume === 0) el.volume = 0.6;
+    } else el.muted = true;
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    else void stageRef.current?.requestFullscreen?.().catch(() => undefined);
+  }
+
+  // The stage (video and its control bar) goes full screen together, so the controls stay on screen
+  useEffect(() => {
+    const onChange = () => setFullscreen(document.fullscreenElement === stageRef.current);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
   // Sync updated watched set back into library state
   function syncLibraryProgress(nextWatched: Set<string>, lectureId: string, pos: number, dur: number) {
     const updated = state.library.map((item) =>
@@ -313,6 +373,8 @@ export function Player({ course }: { course: LibraryCourse }) {
       const el = videoRef.current;
       if (!el) return;
       if (event.key === " ") {
+        // a focused button handles Space itself; anywhere else Space plays and pauses
+        if (tag === "BUTTON") return;
         event.preventDefault();
         if (el.paused) void el.play();
         else el.pause();
@@ -327,8 +389,9 @@ export function Player({ course }: { course: LibraryCourse }) {
       } else if (event.key.toLowerCase() === "l") {
         el.currentTime = Math.min(el.duration || el.currentTime + 10, el.currentTime + 10);
       } else if (event.key.toLowerCase() === "f") {
-        if (document.fullscreenElement) void document.exitFullscreen();
-        else void el.requestFullscreen?.();
+        toggleFullscreen();
+      } else if (event.key.toLowerCase() === "m") {
+        toggleMute();
       } else if (event.key.toLowerCase() === "n") {
         goTo(activeIndex + 1, true);
       }
@@ -385,8 +448,13 @@ export function Player({ course }: { course: LibraryCourse }) {
       {/* Main split: video/article stage + 3-tab studio sidebar */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         {/* Video & controls column */}
-        <div className="scroll-region flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-6">
-          <div className="relative overflow-hidden rounded-panel border border-divider bg-black shadow-sm">
+        <div className="scroll-region flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
+          <div
+            ref={stageRef}
+            className={`relative flex shrink-0 flex-col overflow-hidden bg-zinc-950 ${
+              fullscreen ? "h-full w-full" : "rounded-panel border border-divider"
+            }`}
+          >
             {isArticle ? (
               mediaUrl ? (
                 <iframe
@@ -397,7 +465,7 @@ export function Player({ course }: { course: LibraryCourse }) {
                   className="aspect-video min-h-[420px] w-full bg-white"
                 />
               ) : (
-                <div className="flex aspect-video w-full items-center justify-center text-caption text-muted">
+                <div className="flex aspect-video w-full items-center justify-center text-caption text-zinc-400">
                   Loading article...
                 </div>
               )
@@ -416,68 +484,115 @@ export function Player({ course }: { course: LibraryCourse }) {
                 )}
               </div>
             ) : mediaUrl ? (
-              <video
-                ref={videoRef}
-                key={mediaUrl}
-                src={mediaUrl}
-                controls
-                playsInline
-                crossOrigin="anonymous"
-                className="aspect-video w-full bg-black"
-                onError={() => setCodecError(true)}
-                onLoadedMetadata={(e) => {
-                  const el = e.currentTarget;
-                  el.playbackRate = speed;
-                  if (pendingSeek.current != null && pendingSeek.current > 0) {
-                    el.currentTime = Math.min(el.duration || pendingSeek.current, pendingSeek.current);
-                    pendingSeek.current = null;
-                  } else {
-                    const savedPos = activeLecture ? course.positions[activeLecture.id]?.position : 0;
-                    if (savedPos && savedPos > 2 && el.duration && savedPos < el.duration - 5) {
-                      el.currentTime = savedPos;
+              <>
+                <video
+                  ref={videoRef}
+                  key={mediaUrl}
+                  src={mediaUrl}
+                  playsInline
+                  crossOrigin="anonymous"
+                  onClick={togglePlay}
+                  onDoubleClick={toggleFullscreen}
+                  className={`block w-full cursor-pointer bg-zinc-950 object-contain ${
+                    fullscreen ? "min-h-0 flex-1" : "aspect-video max-h-[calc(100dvh-230px)]"
+                  }`}
+                  onError={() => setCodecError(true)}
+                  onPlay={() => setPlaying(true)}
+                  onPause={() => {
+                    setPlaying(false);
+                    void persistProgress(true);
+                  }}
+                  onDurationChange={(e) => {
+                    const d = e.currentTarget.duration;
+                    setDuration(Number.isFinite(d) ? d : 0);
+                  }}
+                  onVolumeChange={(e) => {
+                    setVolume(e.currentTarget.volume);
+                    setMuted(e.currentTarget.muted);
+                  }}
+                  onLoadedMetadata={(e) => {
+                    const el = e.currentTarget;
+                    el.playbackRate = speed;
+                    setDuration(Number.isFinite(el.duration) ? el.duration : 0);
+                    if (pendingSeek.current != null && pendingSeek.current > 0) {
+                      el.currentTime = Math.min(el.duration || pendingSeek.current, pendingSeek.current);
+                      pendingSeek.current = null;
+                    } else {
+                      const savedPos = activeLecture ? course.positions[activeLecture.id]?.position : 0;
+                      if (savedPos && savedPos > 2 && el.duration && savedPos < el.duration - 5) {
+                        el.currentTime = savedPos;
+                      }
                     }
+                    if (shouldAutoPlayNext) {
+                      setShouldAutoPlayNext(false);
+                      void el.play().catch(() => undefined);
+                    }
+                  }}
+                  onTimeUpdate={(e) => {
+                    const el = e.currentTarget;
+                    setCurrentTime(el.currentTime);
+                    if (loopA !== null && loopB !== null && el.currentTime >= loopB) {
+                      el.currentTime = loopA;
+                    }
+                    void persistProgress(false);
+                  }}
+                  onEnded={() => {
+                    setPlaying(false);
+                    void persistProgress(true, true);
+                    if (autoplay && activeIndex + 1 < flatLectures.length) {
+                      setUpNextSeconds(5);
+                    }
+                  }}
+                >
+                  {captionUrl && (
+                    <track
+                      key={captionUrl}
+                      kind="subtitles"
+                      src={captionUrl}
+                      srcLang={captionLang}
+                      label={captionLang.toUpperCase()}
+                      default
+                    />
+                  )}
+                </video>
+                <ControlBar
+                  playing={playing}
+                  currentTime={currentTime}
+                  duration={duration}
+                  volume={muted ? 0 : volume}
+                  fullscreen={fullscreen}
+                  captions={
+                    activeLecture && activeLecture.captions.length > 0
+                      ? {
+                          on: captionLang !== "off",
+                          toggle: () =>
+                            setCaptionLang((lang) => (lang === "off" ? activeLecture.captions[0].lang : "off")),
+                        }
+                      : null
                   }
-                  if (shouldAutoPlayNext) {
-                    setShouldAutoPlayNext(false);
-                    void el.play().catch(() => undefined);
-                  }
-                }}
-                onTimeUpdate={(e) => {
-                  const el = e.currentTarget;
-                  setCurrentTime(el.currentTime);
-                  if (loopA !== null && loopB !== null && el.currentTime >= loopB) {
-                    el.currentTime = loopA;
-                  }
-                  void persistProgress(false);
-                }}
-                onPause={() => void persistProgress(true)}
-                onEnded={() => {
-                  void persistProgress(true, true);
-                  if (autoplay && activeIndex + 1 < flatLectures.length) {
-                    setUpNextSeconds(5);
-                  }
-                }}
-              >
-                {captionUrl && (
-                  <track
-                    key={captionUrl}
-                    kind="subtitles"
-                    src={captionUrl}
-                    srcLang={captionLang}
-                    label={captionLang.toUpperCase()}
-                    default
-                  />
-                )}
-              </video>
+                  onTogglePlay={togglePlay}
+                  onSkip={skip}
+                  onSeek={(seconds) => {
+                    const el = videoRef.current;
+                    if (!el) return;
+                    el.currentTime = seconds;
+                    setCurrentTime(seconds);
+                  }}
+                  onVolume={changeVolume}
+                  onToggleMute={toggleMute}
+                  onPip={() => void togglePiP()}
+                  onToggleFullscreen={toggleFullscreen}
+                />
+              </>
             ) : (
-              <div className="flex aspect-video w-full items-center justify-center text-caption text-muted">
-                Loading video...
+              <div className="flex aspect-video w-full items-center justify-center text-caption text-zinc-400">
+                {t("player.loading")}
               </div>
             )}
 
             {/* Up-next overlay */}
             {upNextSeconds !== null && activeIndex + 1 < flatLectures.length && (
-              <div className="absolute right-4 bottom-16 z-10 flex items-center gap-3 rounded-panel border border-divider bg-surface/95 px-4 py-3 shadow-lg backdrop-blur-sm">
+              <div className="absolute right-4 bottom-20 z-10 flex items-center gap-3 rounded-panel border border-divider bg-surface/95 px-4 py-3 shadow-lg backdrop-blur-sm">
                 <div className="min-w-0">
                   <p className="text-[12px] font-semibold text-accent-text">
                     {t("player.up_next", { seconds: upNextSeconds })}
@@ -590,14 +705,6 @@ export function Player({ course }: { course: LibraryCourse }) {
                         <RepeatIcon size={14} aria-hidden />
                         {loopLabel}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => void togglePiP()}
-                        className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-control border border-divider bg-bg px-2.5 text-[12.5px] font-medium text-muted hover:border-strong hover:text-text"
-                      >
-                        <PictureInPictureIcon size={14} aria-hidden />
-                        {t("player.pip")}
-                      </button>
                     </>
                   )}
 
@@ -605,7 +712,7 @@ export function Player({ course }: { course: LibraryCourse }) {
                     <button
                       type="button"
                       onClick={() => void bridge.open_file?.(activeLecture.path)}
-                      className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-control border border-divider bg-bg px-2.5 text-[12.5px] font-medium text-muted hover:border-strong hover:text-text"
+                      className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-control border border-divider bg-bg px-2.5 text-[12.5px] font-medium text-muted hover:border-line-hover hover:text-text"
                     >
                       <ArrowSquareOutIcon size={14} aria-hidden />
                       {t("player.open_external")}
@@ -619,7 +726,7 @@ export function Player({ course }: { course: LibraryCourse }) {
                     className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-control px-3 text-[13px] font-medium transition-colors ${
                       isWatched
                         ? "bg-accent-soft text-accent-text"
-                        : "border border-divider bg-bg text-text hover:border-strong"
+                        : "border border-divider bg-bg text-text hover:border-line-hover"
                     }`}
                   >
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -666,7 +773,7 @@ export function Player({ course }: { course: LibraryCourse }) {
         {!theatre && (
           <aside
             aria-label={t("player.lectures")}
-            className="flex w-full shrink-0 flex-col border-t border-divider bg-surface/50 lg:w-[340px] lg:border-t-0 lg:border-l"
+            className="flex w-full shrink-0 flex-col border-t border-divider bg-surface/50 lg:w-[300px] lg:border-t-0 lg:border-l xl:w-[340px]"
           >
             {/* Studio tabs */}
             <div className="flex shrink-0 items-center gap-1 border-b border-divider px-3 py-2.5">
@@ -871,5 +978,132 @@ export function Player({ course }: { course: LibraryCourse }) {
         )}
       </div>
     </main>
+  );
+}
+
+/** The video's own controls: always shown below the picture, never clipped or faded out. */
+function ControlBar({
+  playing,
+  currentTime,
+  duration,
+  volume,
+  fullscreen,
+  captions,
+  onTogglePlay,
+  onSkip,
+  onSeek,
+  onVolume,
+  onToggleMute,
+  onPip,
+  onToggleFullscreen,
+}: {
+  playing: boolean;
+  currentTime: number;
+  duration: number;
+  volume: number;
+  fullscreen: boolean;
+  captions: { on: boolean; toggle: () => void } | null;
+  onTogglePlay: () => void;
+  onSkip: (seconds: number) => void;
+  onSeek: (seconds: number) => void;
+  onVolume: (value: number) => void;
+  onToggleMute: () => void;
+  onPip: () => void;
+  onToggleFullscreen: () => void;
+}) {
+  const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const VolumeIcon = volume === 0 ? SpeakerXIcon : volume < 0.5 ? SpeakerLowIcon : SpeakerHighIcon;
+  const pipSupported = typeof document !== "undefined" && Boolean(document.pictureInPictureEnabled);
+  return (
+    <div className="flex shrink-0 flex-col gap-1.5 bg-zinc-900 px-3 pt-2.5 pb-2 text-zinc-100">
+      <input
+        type="range"
+        min={0}
+        max={duration || 0}
+        step={0.1}
+        value={Math.min(currentTime, duration || 0)}
+        disabled={!duration}
+        aria-label={t("player.seek")}
+        aria-valuetext={`${formatClock(currentTime)} / ${formatClock(duration)}`}
+        onChange={(e) => onSeek(Number(e.target.value))}
+        className="player-range w-full"
+        style={{ "--fill": `${progress}%` } as React.CSSProperties}
+      />
+      <div className="flex items-center gap-1">
+        <IconButton label={playing ? t("player.pause") : t("player.play")} onClick={onTogglePlay}>
+          {playing ? <PauseIcon size={18} weight="fill" /> : <PlayIcon size={18} weight="fill" />}
+        </IconButton>
+        <IconButton label={t("player.back_10")} onClick={() => onSkip(-10)}>
+          <ClockCounterClockwiseIcon size={18} />
+        </IconButton>
+        <IconButton label={t("player.forward_10")} onClick={() => onSkip(10)}>
+          <ClockClockwiseIcon size={18} />
+        </IconButton>
+        <span className="ml-1.5 font-mono text-[12px] whitespace-nowrap text-zinc-300 tabular-nums">
+          {formatClock(currentTime)}
+          <span className="text-zinc-500"> / {formatClock(duration)}</span>
+        </span>
+        <span className="flex-1" />
+        <div className="group flex items-center">
+          <IconButton label={volume === 0 ? t("player.unmute") : t("player.mute")} onClick={onToggleMute}>
+            <VolumeIcon size={18} />
+          </IconButton>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={volume}
+            aria-label={t("player.volume")}
+            onChange={(e) => onVolume(Number(e.target.value))}
+            className="player-range mr-1 w-16"
+            style={{ "--fill": `${volume * 100}%` } as React.CSSProperties}
+          />
+        </div>
+        {captions && (
+          <IconButton label={t("player.captions")} pressed={captions.on} onClick={captions.toggle}>
+            <Subtitles size={18} weight={captions.on ? "fill" : "regular"} />
+          </IconButton>
+        )}
+        {pipSupported && (
+          <IconButton label={t("player.pip")} onClick={onPip}>
+            <PictureInPictureIcon size={18} />
+          </IconButton>
+        )}
+        <IconButton
+          label={fullscreen ? t("player.exit_fullscreen") : t("player.fullscreen")}
+          onClick={onToggleFullscreen}
+        >
+          {fullscreen ? <CornersInIcon size={18} /> : <CornersOutIcon size={18} />}
+        </IconButton>
+      </div>
+    </div>
+  );
+}
+
+function IconButton({
+  label,
+  onClick,
+  pressed,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  pressed?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={`grid size-9 shrink-0 cursor-pointer place-items-center rounded-control transition-colors duration-150 ease-token hover:bg-white/10 active:scale-95 ${
+        pressed ? "text-emerald-400" : "text-zinc-100"
+      }`}
+    >
+      {children}
+    </button>
   );
 }

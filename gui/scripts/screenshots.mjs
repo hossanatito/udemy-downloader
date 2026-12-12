@@ -40,7 +40,7 @@ const shots = {
       await page.getByRole("alert").waitFor();
     },
   },
-  "4-course-empty": { query: "step=course", run: async (page) => page.getByText("Paste a course link").waitFor() },
+  "4-course-empty": { query: "step=course", run: async (page) => page.getByText("No courses yet").waitFor() },
   "5-course-loading": {
     query: "step=course",
     run: async (page) => {
@@ -52,14 +52,14 @@ const shots = {
     query: "step=course",
     run: async (page) => {
       await page.getByLabel("Course link").fill(link);
-      await page.getByRole("heading", { name: "Watercolour from the First Wash" }).waitFor();
+      await page.getByRole("heading", { name: "Watercolour from the First Wash", level: 2 }).waitFor();
     },
   },
   "7-course-more": {
     query: "step=course",
     run: async (page) => {
       await page.getByLabel("Course link").fill(link);
-      await page.getByRole("heading", { name: "Watercolour from the First Wash" }).waitFor();
+      await page.getByRole("heading", { name: "Watercolour from the First Wash", level: 2 }).waitFor();
       await page.getByRole("button", { name: "Select none" }).click();
       await page.getByRole("button", { name: "More options" }).click();
       await page.getByRole("button", { name: "Download", exact: true }).click();
@@ -107,9 +107,28 @@ const shots = {
     query: "",
     run: async (page) => {
       await page.getByRole("button", { name: "Settings" }).click();
-      await page.getByRole("button", { name: "About" }).click();
+      await page.getByRole("button", { name: "About", exact: true }).click();
       await page.getByText("Programs included").waitFor();
       await page.getByText("FFmpeg").waitFor();
+    },
+  },
+  "15-welcome": {
+    query: "scenario=first-run-missing",
+    run: async (page) => page.getByText("Some things are missing").waitFor(),
+  },
+  "16-sign-out": {
+    query: "step=course",
+    run: async (page) => {
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await page.getByRole("dialog").waitFor();
+    },
+  },
+  "17-about-update": {
+    query: "scenario=update",
+    run: async (page) => {
+      await page.getByRole("button", { name: /^About/ }).click();
+      await page.getByRole("button", { name: "Check for updates" }).click();
+      await page.getByText("Version 2.0.0 is available.").waitFor();
     },
   },
 };

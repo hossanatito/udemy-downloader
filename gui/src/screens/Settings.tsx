@@ -1,5 +1,10 @@
 import {
   ArchiveIcon,
+  ArrowSquareOutIcon,
+  ArrowsClockwiseIcon,
+  DownloadSimpleIcon,
+  ArrowCircleUpIcon,
+  WarningCircleIcon,
   CheckCircleIcon as CheckCircle2,
   FileTextIcon as FileText,
   FolderIcon,
@@ -17,7 +22,9 @@ import type {
   Settings as SettingsData,
   SpeedLimit,
   Theme,
+  UpdateInfo,
 } from "../bridge/types";
+import { AppLogo } from "../components/AppLogo";
 import { Button, Checkbox, ErrorMessage, Field, Screen, Select, Title } from "../components/ui";
 import { t } from "../copy";
 import { useApp } from "../state/context";
@@ -421,7 +428,7 @@ export function Settings() {
                     className={`flex h-10 cursor-pointer items-center gap-2 rounded-control border px-3.5 text-caption font-medium transition-colors duration-[var(--duration)] ${
                       settings.theme === theme
                         ? "border-accent bg-accent-soft text-accent-text"
-                        : "border-divider bg-surface text-text hover:border-strong"
+                        : "border-divider bg-surface text-text hover:border-line-hover"
                     }`}
                   >
                     <input
@@ -474,8 +481,12 @@ function SettingsSection({
 }
 
 export function About() {
-  const { bridge, dispatch } = useApp();
+  const { bridge, dispatch, state } = useApp();
   const [about, setAbout] = useState<AboutData | null>(null);
+  const [check, setCheck] = useState<
+    { status: "idle" | "checking" | "current" | "failed" } | { status: "available"; update: UpdateInfo }
+  >({ status: "idle" });
+  const [installing, setInstalling] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -485,26 +496,128 @@ export function About() {
     };
   }, [bridge]);
 
+  async function checkForUpdates() {
+    setCheck({ status: "checking" });
+    if (bridge.check_update_now) {
+      const result = await bridge.check_update_now();
+      if (!result.ok) setCheck({ status: "failed" });
+      else if (result.update) {
+        setCheck({ status: "available", update: result.update });
+        dispatch({ type: "update", update: result.update });
+      } else setCheck({ status: "current" });
+      return;
+    }
+    // an older bridge without check_update_now: a failed check reads as "no update"
+    const update = (await bridge.check_update?.()) ?? null;
+    setCheck(update ? { status: "available", update } : { status: "current" });
+  }
+
+  async function install(update: UpdateInfo) {
+    if (!bridge.install_update || !update.installer_url) {
+      void bridge.open_url(update.url);
+      return;
+    }
+    setInstalling(true);
+    try {
+      await bridge.install_update(update.installer_url, update.checksums_url ?? null, update.url);
+    } finally {
+      setInstalling(false);
+    }
+  }
+
+  const version = about?.version ?? state.app?.version ?? "";
+  const statusText =
+    check.status === "checking"
+      ? t("about.checking")
+      : check.status === "current"
+        ? t("about.up_to_date")
+        : check.status === "failed"
+          ? t("about.check_failed")
+          : check.status === "available"
+            ? installing
+              ? t("banner.update_downloading")
+              : t("about.update_available", { version: check.update.version })
+            : "";
+
   return (
     <Screen
       label={t("about.title")}
       footer={<Button onClick={() => dispatch({ type: "tab", tab: "settings" })}>{t("nav.back")}</Button>}
     >
-      <div className="flex max-w-[680px] flex-col gap-6">
-        <div className="flex flex-col gap-1">
-          <Title>{t("about.title")}</Title>
-          <p className="font-medium text-text">{t("app.name")}</p>
-          {about && <p className="text-caption text-muted">{t("about.version", { version: about.version })}</p>}
-          <p className="mt-2 text-caption text-muted">{t("app.disclaimer")}</p>
-        </div>
+      <div className="flex max-w-[640px] flex-col gap-8">
+        <Title>{t("about.title")}</Title>
+
+        <section className="flex items-center gap-4">
+          <AppLogo size={48} />
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <p className="text-heading font-semibold tracking-[-0.01em]">{t("app.name")}</p>
+            {version && (
+              <p className="font-mono text-caption text-muted tabular-nums">{t("about.version", { version })}</p>
+            )}
+          </div>
+        </section>
+
+        <section aria-label={t("about.check_updates")} className="card-panel flex flex-col gap-3 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p
+              aria-live="polite"
+              className={`flex min-w-0 items-center gap-2 text-caption ${
+                check.status === "failed"
+                  ? "text-danger"
+                  : check.status === "current" || check.status === "available"
+                    ? "text-accent-text"
+                    : "text-muted"
+              }`}
+            >
+              {check.status === "current" && <CheckCircle2 size={18} weight="fill" aria-hidden />}
+              {check.status === "failed" && <WarningCircleIcon size={18} weight="fill" aria-hidden />}
+              {check.status === "available" && <ArrowCircleUpIcon size={18} weight="fill" aria-hidden />}
+              <span>{statusText || t("about.version", { version })}</span>
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {check.status === "available" && (
+                <>
+                  <Button variant="ghost" onClick={() => void bridge.open_url(check.update.url)}>
+                    {t("about.update_notes")}
+                    <ArrowSquareOutIcon size={15} aria-hidden />
+                  </Button>
+                  <Button
+                    variant="primary"
+                    icon={DownloadSimpleIcon}
+                    disabled={installing}
+                    onClick={() => void install(check.update)}
+                  >
+                    {t("banner.update_install")}
+                  </Button>
+                </>
+              )}
+              {check.status !== "available" && (
+                <Button
+                  variant="secondary"
+                  disabled={check.status === "checking"}
+                  onClick={() => void checkForUpdates()}
+                >
+                  <ArrowsClockwiseIcon
+                    size={16}
+                    aria-hidden
+                    className={check.status === "checking" ? "motion-safe:animate-spin" : ""}
+                  />
+                  {t("about.check_updates")}
+                </Button>
+              )}
+            </div>
+          </div>
+        </section>
 
         {about && about.tools.length > 0 && (
           <section className="flex flex-col gap-3">
             <h2 className="font-medium text-heading">{t("about.tools_label")}</h2>
             <ul className="card-panel divide-y divide-divider">
               {about.tools.map((tool) => (
-                <li key={tool.name} className="flex flex-col gap-2 px-4 py-3.5">
-                  <p>{t("about.tool_row", { name: tool.name, version: tool.version, licence: tool.licence })}</p>
+                <li key={tool.name} className="flex flex-col gap-1 px-4 py-3">
+                  <p className="min-w-0">
+                    {t("about.tool_row", { name: tool.name, version: tool.version, licence: tool.licence })}
+                  </p>
                   <div className="flex flex-wrap gap-3 text-caption">
                     {tool.source && (
                       <button
@@ -532,8 +645,11 @@ export function About() {
           </section>
         )}
 
-        <div>
-          <Button onClick={() => void bridge.open_log_folder()}>{t("about.logs")}</Button>
+        <div className="flex flex-col gap-4">
+          <div>
+            <Button onClick={() => void bridge.open_log_folder()}>{t("about.logs")}</Button>
+          </div>
+          <p className="text-caption text-muted">{t("app.disclaimer")}</p>
         </div>
       </div>
     </Screen>

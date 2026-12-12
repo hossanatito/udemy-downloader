@@ -3,7 +3,37 @@
 All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.7.0 - 2026-12-12
+
+### Added
+
+-   **Library sections**: with "All" selected, saved courses are grouped under In progress, Not started and Completed,
+    each with a count; empty sections are hidden. "Continue watching" now picks the most recently watched course that
+    isn't finished.
+-   **Sign out** on the Courses dashboard: after a confirmation, the app forgets the saved sign in (the session and its
+    cookies in memory, its own `cookies.txt` copy, and the browser or cookies file remembered in settings) and returns
+    to Sign in. Your browser and your saved courses are not touched. Refused while a download runs or waits.
+-   **Check for updates** on the About screen, with the result shown in place (up to date, a new version with
+    **Install update** and **Release notes**, or a failed check).
+-   **Welcome screen on the first run**, before Sign in: checks Python, FFmpeg, aria2, yt-dlp, a supported browser,
+    the connection to Udemy and free disk space, with a download link for every item and **Check again**.
+
+### Fixed
+
+-   The Library listed each chapter folder of a downloaded course as a course of its own (for example "Scripting in
+    Postman" next to "Mastering Postman"). Folders inside a tracked course, numbered "01 - ..." chapter folders, and
+    an added folder that is itself one course are now always read as one course with its chapters.
+-   "1 lectures" now reads "1 lecture" on Library cards and the Courses list.
+-   The Library player's controls were cut off: the video stage shrank inside its scrolling column and clipped the
+    bottom of the video, where the built-in controls sit. The player now has its own control bar that is always shown
+    below the picture (play and pause, 10 second skips, time, seek bar, volume, captions, mini player, full screen),
+    and full screen keeps the controls on screen.
+
+### Changed
+
+-   Softer visual design: hairline translucent dividers and outlines instead of solid grey borders, filled quiet
+    secondary buttons, a ghost button style, no emerald glow behind the workspace, sentence-case section headings in
+    the Library, and a single toolbar row for Library search, filters and sort.
 
 ## 1.6.1 - 2026-12-11
 

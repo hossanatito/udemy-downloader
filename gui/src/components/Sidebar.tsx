@@ -88,7 +88,7 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => dispatch({ type: "palette", open: true })}
-          className="flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-divider bg-surface/70 px-3 text-[13px] text-muted transition-colors duration-[var(--duration)] hover:border-strong hover:text-text"
+          className="flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-divider bg-surface/70 px-3 text-[13px] text-muted transition-colors duration-[var(--duration)] hover:border-line-hover hover:text-text"
         >
           <span className="flex items-center gap-2 truncate">
             <MagnifyingGlassIcon size={15} className="shrink-0" aria-hidden />
@@ -141,7 +141,7 @@ export function Sidebar() {
           <button
             type="button"
             onClick={() => dispatch({ type: "step", step: "download" })}
-            className="mx-0.5 flex cursor-pointer flex-col gap-1.5 rounded-panel border border-divider bg-surface p-3 text-left transition-colors duration-[var(--duration)] hover:border-strong"
+            className="mx-0.5 flex cursor-pointer flex-col gap-1.5 rounded-panel border border-divider bg-surface p-3 text-left transition-colors duration-[var(--duration)] hover:border-line-hover"
           >
             <div className="flex items-center justify-between gap-2 text-[12px] font-medium text-accent-text">
               <span className="flex items-center gap-1.5">

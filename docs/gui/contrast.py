@@ -41,8 +41,8 @@ PAIRS = [
     ("accent", "bg", UI, "Focus ring, checked box, progress fill"),
     ("accent", "surface", UI, "Progress fill and checked box in lists"),
     ("accent", "track", UI, "Progress fill against its track"),
-    ("border-strong", "bg", UI, "Field, checkbox and secondary button outlines"),
-    ("border-strong", "surface", UI, "Outlines in dialogs and lists"),
+    ("border-strong", "bg", UI, "Checkbox and radio outlines"),
+    ("border-strong", "surface", UI, "Checkbox and radio outlines in lists"),
     ("danger", "bg", UI, "Border of a field in error"),
 ]
 

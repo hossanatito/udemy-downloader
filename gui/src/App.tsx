@@ -17,6 +17,7 @@ import { Library } from "./screens/Library";
 import { Player } from "./screens/Player";
 import { About, Settings } from "./screens/Settings";
 import { SignIn } from "./screens/SignIn";
+import { Welcome } from "./screens/Welcome";
 import { Context } from "./state/context";
 import { initialState, reduce, type Action } from "./state/store";
 
@@ -157,6 +158,22 @@ export function App() {
   const context = useMemo(() => (bridge ? { bridge, state, dispatch } : null), [bridge, state]);
 
   if (!context) return <Starting />;
+
+  // First run: check this computer before Sign in. Someone already signed in never sees it.
+  const firstRun =
+    state.settings != null &&
+    !state.settings.onboarded &&
+    !state.settings.browser &&
+    !state.signedInAs &&
+    state.tab === "courses" &&
+    state.step === "sign_in";
+  if (firstRun) {
+    return (
+      <Context.Provider value={context}>
+        <Welcome />
+      </Context.Provider>
+    );
+  }
 
   const activePlayerCourse =
     state.tab === "library" && state.playerCourseId

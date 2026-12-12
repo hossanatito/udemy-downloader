@@ -153,6 +153,8 @@ class Settings:
     player_autoplay: bool = True
     extra_library_folders: list[str] = field(default_factory=list)
     theme: str = "system"
+    # the welcome screen (prerequisites check) was finished once
+    onboarded: bool = False
 
     def to_json(self) -> dict:
         data = asdict(self)
