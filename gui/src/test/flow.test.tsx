@@ -270,16 +270,17 @@ describe("the app", () => {
   });
 
   it("groups the library into progress sections", async () => {
-    open("&step=done");
-    await screen.findByRole("heading", { name: "Done", level: 1 }, LONG);
-    fireEvent.click(screen.getByRole("button", { name: /^Library/ }));
-    const notStarted = await screen.findByRole("region", { name: /^Not started/ }, LONG);
-    expect(within(notStarted).getAllByRole("article").length).toBeGreaterThan(0);
-    expect(screen.queryByRole("region", { name: /^Completed/ })).toBeNull();
+    open("&scenario=library");
+    fireEvent.click(await screen.findByRole("button", { name: /^Library/ }));
+    const inProgress = await screen.findByRole("region", { name: /^In progress/ }, LONG);
+    expect(within(inProgress).getAllByRole("article")).toHaveLength(2);
+    expect(within(screen.getByRole("region", { name: /^Not started/ })).getAllByRole("article")).toHaveLength(1);
+    expect(within(screen.getByRole("region", { name: /^Completed/ })).getAllByRole("article")).toHaveLength(1);
     // A single filter shows one plain grid, without section headings
     fireEvent.click(screen.getByRole("button", { name: "Not started", pressed: false }));
     await waitFor(() => expect(screen.queryByRole("region", { name: /^Not started/ })).toBeNull());
-  }, 20000);
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+  });
 
   it("shows the player's controls below the video", async () => {
     open("&step=done");
