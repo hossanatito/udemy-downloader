@@ -221,7 +221,7 @@ export function createMockBridge(): Bridge {
       timestamp: "12:00:00",
       level: "INFO",
       logger: "udemy-downloader.gui",
-      message: "YouDemall Offline 1.6.0 started",
+      message: "YouDemall Offline 1.7.0 started",
     },
   ];
   const watchProgress: Record<
@@ -532,7 +532,7 @@ export function createMockBridge(): Bridge {
     async get_state(): Promise<AppState> {
       await wait(150);
       return {
-        version: "1.6.1",
+        version: "1.7.0",
         settings,
         browsers: [
           { id: "firefox", name: "Firefox", installed: true, recommended: true },
@@ -840,7 +840,7 @@ export function createMockBridge(): Bridge {
     },
     async about(): Promise<About> {
       return {
-        version: "1.6.1",
+        version: "1.7.0",
         log_folder: "C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\logs",
         tools: [
           {
@@ -875,7 +875,7 @@ export function createMockBridge(): Bridge {
     async open_log_folder() {},
     async copy_details() {
       const text =
-        "YouDemall Offline 1.6.1\nLog file: C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\logs\\2026-12-09-10-41-07.log";
+        "YouDemall Offline 1.7.0\nLog file: C:\\Users\\Maren\\AppData\\Local\\YouDemall Offline\\logs\\2026-12-09-10-41-07.log";
       await navigator.clipboard?.writeText(text).catch(() => undefined);
       return { text };
     },
@@ -885,7 +885,7 @@ export function createMockBridge(): Bridge {
         scenario === "update"
           ? { version: "2.0.0", url: "https://github.com/hossanatito/udemy-downloader/releases/latest" }
           : null;
-      return { ok: true as const, current: "1.6.1", update };
+      return { ok: true as const, current: "1.7.0", update };
     },
     async sign_out() {
       await wait(400);

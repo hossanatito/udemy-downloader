@@ -60,7 +60,7 @@ from udemy_downloader.utils import deEmojify, is_downloaded
 
 logger = logging.getLogger(f"{LOGGER_NAME}.gui")
 
-VERSION = "1.6.1"
+VERSION = "1.7.0"
 # at most this many batches of events a second reach the page
 EVENTS_PER_SECOND = 10
 LOGS_KEPT = 20
